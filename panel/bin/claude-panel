@@ -15,6 +15,7 @@
   claude-panel auditor on|off|status   включить / выключить аудитора (флаг auditor.enabled в конфиге; то же — выключатель в пульте)
   claude-panel auditor show|hide       показать / скрыть окно аудитора (auditor.window_visible); аудитор при этом работает
   claude-panel board            сводка сессий текстом (без пульта)
+  claude-panel tui              пульт прямо в терминале: любая ОС и любой терминал, цвета — самого терминала (q — выход)
   claude-panel theme            откуда взят вид пульта: терминал, тема ОС или config.json
   claude-panel hook-start       хук SessionStart  (JSON на stdin; в stdout ничего): пульт + маркер сессии
   claude-panel hook-stop        хук SessionEnd: строка «закрыта» в журнал сессий
@@ -30,6 +31,45 @@ APP_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, APP_DIR)
 
 
+USAGE_EN = """claude-panel — a control panel for your Claude Code sessions.
+
+  claude-panel open             start the panel (or expand it if it is already running)
+  claude-panel up               show the panel for sure: not running — start, hidden — bring back, collapsed
+                                to a strip — expand (this is what the "Claude Panel" dock icon does)
+  claude-panel install-dock     put the "Claude Panel" icon into the dock (launcher + GNOME favourites)
+  claude-panel close            close the panel and the auditor
+  claude-panel hide | show | toggle-hidden   take the panel window off the screen / bring it back (the panel keeps
+                                running; show, toggle-hidden, Ctrl+Alt+P and a new Claude Code terminal bring it back)
+  claude-panel pin | unpin      pin: maximized windows end at the panel's edge instead of going under it / unpin
+  claude-panel status           what is running + a summary of sessions
+  claude-panel restart-auditor  restart the auditor inside the panel
+  claude-panel tick             ask the auditor for a check right now
+  claude-panel auditor on|off|status   turn the auditor on / off (auditor.enabled in the config; same as the switch)
+  claude-panel auditor show|hide       show / hide the auditor's terminal (auditor.window_visible); the auditor keeps working
+  claude-panel board            summary of sessions as text (no panel needed)
+  claude-panel tui              the panel right in the terminal: any OS, any terminal, the terminal's own colours (q quits)
+  claude-panel theme            where the panel's look comes from: the terminal, the OS theme or config.json
+  claude-panel hook-start       SessionStart hook (JSON on stdin; prints nothing): panel + session marker
+  claude-panel hook-stop        SessionEnd hook: a "closed" line in the session journal
+  claude-panel hook-prompt      UserPromptSubmit hook: other sessions + fresh facts from the fact log, to stdout
+  claude-panel journal-reap     find sessions that died without SessionEnd → "interrupted" in the journal + auditor queue
+  claude-panel journal-backfill [YYYY-MM-DD]   one-off: past sessions (since the date) into the journal, "unmarked"
+  claude-panel journal-purge-bots [--archive] [--dry]   remove script sessions (`claude -p`) from the journal
+
+Language: CLAUDE_PANEL_LANG=ru|en, or "lang" in the "panel" section of config.json; by default follows the system.
+"""
+
+
+def tr(text, **kw):
+    from claude_panel.i18n import tr as _tr  # импорт по требованию: хук не должен тянуть лишнее
+    return _tr(text, **kw)
+
+
+def usage():
+    from claude_panel import i18n
+    return (USAGE_EN if i18n.lang() == "en" else __doc__).strip()
+
+
 def _hook_prompt():
     try:
         from claude_panel.hookprompt import main
@@ -40,15 +80,21 @@ def _hook_prompt():
 
 
 def panel_pid():
-    from claude_panel import config as C
+    from claude_panel import config as C, osdep
     try:
-        pid = int(open(C.PANEL_PID).read().strip())
-        with open(f"/proc/{pid}/cmdline", "rb") as f:
-            if b"claude_panel" in f.read():
-                return pid
+        with open(C.PANEL_PID) as f:
+            pid = int(f.read().strip())
     except (OSError, ValueError):
-        pass
-    return None
+        return None
+    return pid if any("claude_panel" in a for a in osdep.proc_cmdline(pid)) else None
+
+
+def no_window_hint(C):
+    """Почему окно не поднялось: его здесь не бывает (тогда — пульт в терминале) или оно упало при старте."""
+    from claude_panel import osdep
+    if not osdep.gtk_shell_possible():
+        return tr("окно пульта есть только на Linux с X11 — здесь пульт открывается в терминале: claude-panel tui")
+    return tr("не удалось запустить пульт (нет DISPLAY?) — см. ") + C.PANEL_LOG
 
 
 def _log(msg):
@@ -64,15 +110,13 @@ def _log(msg):
 
 def start_panel(by_hook=False):
     """Поднять пульт отвязанным процессом. Вернёт pid или None."""
-    import fcntl
     import subprocess
     import time
-    from claude_panel import config as C
+    from claude_panel import config as C, osdep
     C.ensure_run_dir()
-    if not os.environ.get("DISPLAY"):
-        return None  # нет графического сеанса (ssh и т. п.) — пульт не поднимаем
-    with open(C.START_LOCK, "w") as lk:
-        fcntl.flock(lk, fcntl.LOCK_EX)
+    if not (osdep.gtk_shell_possible() or os.environ.get("CLAUDE_PANEL_FORCE_GTK")):
+        return None  # окна здесь нет: ssh без графики, Wayland, macOS, Windows — там пульт живёт в терминале (tui)
+    with osdep.locked(C.START_LOCK):
         pid = panel_pid()
         if pid:
             return pid
@@ -150,13 +194,13 @@ def install_dock():
         favs = ast.literal_eval(subprocess.run(["gsettings", "get", *key], capture_output=True, text=True,
                                                check=True).stdout.strip().removeprefix("@as "))
     except (OSError, subprocess.CalledProcessError, ValueError, SyntaxError) as e:
-        return f"ярлык записан, но избранное GNOME прочитать не удалось: {e}"
+        return tr("ярлык записан, но избранное GNOME прочитать не удалось: {e}", e=e)
     if "claude-panel.desktop" in favs:
-        return "ярлык обновлён, значок уже в панели"
+        return tr("ярлык обновлён, значок уже в панели")
     at = favs.index("org.gnome.Terminal.desktop") + 1 if "org.gnome.Terminal.desktop" in favs else len(favs)
     favs.insert(at, "claude-panel.desktop")
     subprocess.run(["gsettings", "set", *key, str(favs)], check=True)
-    return "значок «Пульт Claude» добавлен в панель слева"
+    return tr("значок «Пульт Claude» добавлен в панель слева")
 
 
 def signal_panel(sig):
@@ -179,7 +223,7 @@ def main():
         except SystemExit:
             raise
         except Exception as e:
-            sys.stderr.write(f"Пульт: страж аудитора не сработал ({e}) — действие запрещено.\n")
+            sys.stderr.write(tr("Пульт: страж аудитора не сработал ({e}) — действие запрещено.\n", e=e))
             sys.exit(2)
     from claude_panel import config as C
     if cmd in ("hook-start", "hook-stop"):
@@ -208,7 +252,7 @@ def main():
                     except Exception:
                         pass
                     if wants_panel_shown(data, C.load_config(), cpid) and C.load_state().get("hidden"):
-                        shown = " пульт возвращён на экран"
+                        shown = tr(" пульт возвращён на экран")
                         if pid:
                             send_cmd(pid, "show")
                         else:
@@ -217,7 +261,7 @@ def main():
                             C.save_state(state)
                     pid = pid or start_panel(by_hook=True)
                 _log(f"hook-start sid={sid} source={data.get('source', '?')} claude_pid={cpid or '?'} panel={pid}"
-                     + (" (скрипт — пульт не трогаю)" if bot else shown))
+                     + (tr(" (скрипт — пульт не трогаю)") if bot else shown))
                 try:
                     J.on_session_start(data)
                 except Exception as e:
@@ -230,32 +274,33 @@ def main():
                     J.on_session_end(data)
                 except Exception as e:
                     _log(f"journal end error: {e}")
-                _log(f"hook-stop sid={sid} reason={data.get('reason', '')} журнал {1000 * (time.time() - t0):.0f} мс")
+                _log(tr("hook-stop sid={sid} reason={a} журнал {b:.0f} мс",
+                        sid=sid, a=data.get('reason', ''), b=1000 * (time.time() - t0)))
         except Exception as e:
             _log(f"{cmd} error: {e}")
         sys.exit(0)
     if cmd == "open":
         pid = panel_pid()
         if pid and C.load_state().get("hidden"):
-            print(f"пульт работает (pid {pid}), но скрыт — показать: claude-panel show")
+            print(tr("пульт работает (pid {pid}), но скрыт — показать: claude-panel show", pid=pid))
         elif pid:
             os.kill(pid, signal.SIGHUP)
-            print(f"пульт уже работает (pid {pid}) — развернул")
+            print(tr("пульт уже работает (pid {pid}) — развернул", pid=pid))
         else:
             pid = start_panel()
-            print(f"пульт запущен, pid {pid}" if pid else "не удалось запустить пульт (нет DISPLAY?) — см. " + C.PANEL_LOG)
+            print(tr("пульт запущен, pid {pid}", pid=pid) if pid else no_window_hint(C))
     elif cmd == "close":
         import time
         pid = panel_pid()
         if not pid:
-            print("пульт не запущен")
+            print(tr("пульт не запущен"))
             return
         os.kill(pid, signal.SIGTERM)
         for _ in range(30):
             time.sleep(0.1)
             if not panel_pid():
                 break
-        print("пульт закрыт")
+        print(tr("пульт закрыт"))
     elif cmd in ("hide", "show", "toggle-hidden"):
         pid = panel_pid()
         state = C.load_state()
@@ -269,8 +314,8 @@ def main():
             C.save_state(state)
             if not hidden:
                 start_panel()
-        print("пульт скрыт (работает, окна нет) — вернуть: Ctrl+Alt+P или claude-panel show" if hidden
-              else "пульт показан")
+        print(tr("пульт скрыт (работает, окна нет) — вернуть: Ctrl+Alt+P или claude-panel show") if hidden
+              else tr("пульт показан"))
     elif cmd == "up":
         pid = panel_pid()
         if pid:
@@ -280,7 +325,7 @@ def main():
             state["hidden"] = state["collapsed"] = False
             C.save_state(state)
             pid = start_panel()
-        print("пульт на экране" if pid else "не удалось запустить пульт (нет DISPLAY?) — см. " + C.PANEL_LOG)
+        print(tr("пульт на экране") if pid else no_window_hint(C))
     elif cmd == "install-dock":
         print(install_dock())
     elif cmd in ("pin", "unpin"):
@@ -291,23 +336,24 @@ def main():
             state = C.load_state()
             state["pinned"] = cmd == "pin"
             C.save_state(state)
-        print("пульт закреплён: развёрнутые окна заканчиваются у его края" if cmd == "pin"
-              else "пульт откреплён: висит поверх окон")
+        print(tr("пульт закреплён: развёрнутые окна заканчиваются у его края") if cmd == "pin"
+              else tr("пульт откреплён: висит поверх окон"))
     elif cmd in ("collapse", "expand", "toggle"):
         pid = panel_pid()
         if not pid:
-            print("пульт не запущен")
+            print(tr("пульт не запущен"))
             return
         with open(os.path.join(C.RUN_DIR, "cmd"), "w") as f:
             f.write(cmd)
         os.kill(pid, signal.SIGHUP)
-        print({"collapse": "свернул", "expand": "развернул", "toggle": "переключил"}[cmd])
+        print({"collapse": tr("свернул"), "expand": tr("развернул"), "toggle": tr("переключил")}[cmd])
     elif cmd in ("restart-auditor", "tick") and not C.auditor_enabled(C.load_config()):
-        print("аудитор выключен — включить: claude-panel auditor on")
+        print(tr("аудитор выключен — включить: claude-panel auditor on"))
     elif cmd == "restart-auditor":
-        print("аудитор перезапускается" if signal_panel(signal.SIGUSR1) else "пульт не запущен")
+        print(tr("аудитор перезапускается") if signal_panel(signal.SIGUSR1) else tr("пульт не запущен"))
     elif cmd == "tick":
-        print("тик отправлен (уйдёт, когда аудитор освободится)" if signal_panel(signal.SIGUSR2) else "пульт не запущен")
+        print(tr("тик отправлен (уйдёт, когда аудитор освободится)") if signal_panel(signal.SIGUSR2) else tr("пульт не "
+                                                                                                         "запущен"))
     elif cmd == "auditor":
         arg = sys.argv[2] if len(sys.argv) > 2 else "status"
         if arg in ("on", "off", "show", "hide"):
@@ -320,13 +366,13 @@ def main():
                 with open(os.path.join(C.RUN_DIR, "cmd"), "w") as f:
                     f.write("auditor")
                 os.kill(pid, signal.SIGHUP)
-            word = {"on": "аудитор включён", "off": "аудитор выключен",
-                    "show": "окно аудитора показано", "hide": "окно аудитора скрыто (аудитор работает)"}[arg]
-            print(word + ("" if pid else " (пульт не запущен — применится при запуске)"))
+            word = {"on": tr("аудитор включён"), "off": tr("аудитор выключен"),
+                    "show": tr("окно аудитора показано"), "hide": tr("окно аудитора скрыто (аудитор работает)")}[arg]
+            print(word + ("" if pid else tr(" (пульт не запущен — применится при запуске)")))
         elif arg == "status":
             cfg = C.load_config()
-            print(f"аудитор: {'включён' if C.auditor_enabled(cfg) else 'выключен'}, "
-                  f"окно: {'показано' if cfg['auditor'].get('window_visible', True) else 'скрыто'}")
+            print(tr("аудитор: {a}, окно: {b}",
+                     a=tr('включён') if C.auditor_enabled(cfg) else tr('выключен'), b=tr('показано') if cfg['auditor'].get('window_visible', True) else tr('скрыто')))
         else:
             print("claude-panel auditor on|off|status|show|hide")
             sys.exit(1)
@@ -335,24 +381,25 @@ def main():
         print(T.describe(T.resolve(C.load_config()["panel"], terminal=T.remembered_terminal(C.TERMINAL_FILE))))
     elif cmd == "status":
         pid = panel_pid()
-        print(f"пульт: {'работает, pid ' + str(pid) if pid else 'не запущен'}"
-              + (" · окно скрыто (показать: claude-panel show)" if C.load_state().get("hidden") else ""))
+        print(tr("пульт: {a}", a=tr('работает, pid ') + str(pid) if pid else tr('не запущен'))
+              + (tr(" · окно скрыто (показать: claude-panel show)") if C.load_state().get("hidden") else ""))
         try:
             import json
             b = json.load(open(C.BOARD_JSON))
             a = b.get("auditor")
             if not C.auditor_enabled(C.load_config()):
-                print("аудитор: выключен")
+                print(tr("аудитор: выключен"))
             else:
-                print(f"аудитор: {('pid ' + str(a['pid']) + ', ' + str(a['status'])) if a else 'не найден'}")
+                print(tr("аудитор: {a}",
+                         a=('pid ' + str(a['pid']) + ', ' + str(a['status'])) if a else tr('не найден')))
             print(open(C.BOARD_TXT).read().rstrip())
         except (OSError, ValueError):
             pass
-        print(f"конфиг: {C.CONFIG_FILE}\nлог: {C.PANEL_LOG}\nданные: {C.RUN_DIR}")
+        print(tr("конфиг: {a}\nлог: {b}\nданные: {c}", a=C.CONFIG_FILE, b=C.PANEL_LOG, c=C.RUN_DIR))
     elif cmd == "journal-reap":
         from claude_panel import journal as J
         lines = J.reap(C.load_config())
-        print("\n".join(lines) if lines else "оборвавшихся сессий нет")
+        print("\n".join(lines) if lines else tr("оборвавшихся сессий нет"))
     elif cmd == "journal-backfill":
         from datetime import datetime
         from claude_panel import journal as J
@@ -360,22 +407,25 @@ def main():
         since = sys.argv[2] if len(sys.argv) > 2 else "2026-10-16"
         live = {r.get("sessionId") for r in Collector().live_records()}
         lines = J.backfill(C.load_config(), datetime.strptime(since, "%Y-%m-%d").timestamp(), live)
-        print(f"добавлено строк: {len(lines)}")
+        print(tr("добавлено строк: {a}", a=len(lines)))
         for ln in lines:
             print(ln[:200])
     elif cmd == "journal-purge-bots":
         from claude_panel import journal as J
         res = J.purge_bot_lines(C.load_config(), archive="--archive" in sys.argv, dry="--dry" in sys.argv)
-        verb = "нашлось бы" if "--dry" in sys.argv else "убрано"
+        verb = tr("нашлось бы") if "--dry" in sys.argv else tr("убрано")
         for path, gone in res.items():
-            print(f"{path}: {verb} строк бот-сессий: {len(gone)}")
+            print(tr("{path}: {verb} строк бот-сессий: {a}", path=path, verb=verb, a=len(gone)))
         if not res:
-            print("строк бот-сессий нет")
+            print(tr("строк бот-сессий нет"))
+    elif cmd == "tui":
+        from claude_panel import tui
+        sys.exit(tui.main(sys.argv[2:]))
     elif cmd == "board":
         from claude_panel.collector import Collector, render_text
         print(render_text(Collector().collect()).rstrip())
     else:
-        print(__doc__.strip())
+        print(usage())
         sys.exit(1)
 
 

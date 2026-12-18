@@ -22,6 +22,8 @@ import subprocess
 import sys
 import time
 
+from .i18n import Words, tr
+
 DARK = {"bg": "#1E1E1E", "fg": "#E6E6E6"}
 LIGHT = {"bg": "#FFFFFF", "fg": "#1F1F1F"}
 ATTENTION = ("#F99B11", "#B35900")   # запасные «ждёт тебя»: для тёмного и для светлого фона
@@ -186,7 +188,7 @@ def read_gnome_terminal(home, run=_run, **_):
     def get(key):
         return run(["gsettings", "get", path, key])
 
-    out = {"name": "профиль GNOME Terminal"}
+    out = {"name": tr("профиль GNOME Terminal")}
     try:
         out["palette"] = _palette(ast.literal_eval((get("palette") or "[]").removeprefix("@as ")))
     except (ValueError, SyntaxError):
@@ -310,7 +312,7 @@ def read_konsole(home, **_):
     text = _read(rc)
     if text is None:
         return None
-    files, out = [rc], {"name": "профиль Konsole"}
+    files, out = [rc], {"name": tr("профиль Konsole")}
     prof = _ini(text).get("Desktop Entry", "DefaultProfile", fallback="")
     scheme = ""
     if prof:
@@ -379,7 +381,7 @@ def read_ghostty(home, dark=True, **_):
         pal.update(own.pop("_pal"))
         out.update(own)
         out["palette"] = _palette([pal.get(i) for i in range(16)])
-        return _clean({**out, "name": "конфиг Ghostty", "files": files})
+        return _clean({**out, "name": tr("конфиг Ghostty"), "files": files})
     return None
 
 
@@ -480,7 +482,7 @@ def read_iterm2(home, dark=True, **_):
             data = plistlib.load(f)
     except (OSError, ValueError, plistlib.InvalidFileException):
         return None
-    return _clean({**parse_iterm2(data, dark), "name": "профиль iTerm2", "files": [main]})
+    return _clean({**parse_iterm2(data, dark), "name": tr("профиль iTerm2"), "files": [main]})
 
 
 def _ns_unarchive(blob):
@@ -528,7 +530,7 @@ def read_apple_terminal(home, **_):
             data = plistlib.load(f)
     except (OSError, ValueError, plistlib.InvalidFileException):
         return None
-    return _clean({**parse_apple_terminal(data), "name": "профиль Terminal.app", "files": [main]})
+    return _clean({**parse_apple_terminal(data), "name": tr("профиль Terminal.app"), "files": [main]})
 
 
 READERS = {"gnome-terminal": read_gnome_terminal, "kitty": read_kitty, "alacritty": read_alacritty,
@@ -591,7 +593,7 @@ def system_appearance(platform=None, run=_run, home=None):
     home = home or os.path.expanduser("~")
     if platform == "darwin":
         style = run(["defaults", "read", "-g", "AppleInterfaceStyle"])
-        return {"dark": style == "Dark", "mono": ("Menlo", None), "name": "оформление macOS"}
+        return {"dark": style == "Dark", "mono": ("Menlo", None), "name": tr("оформление macOS")}
     if platform == "win32":
         dark = None
         try:
@@ -601,18 +603,18 @@ def system_appearance(platform=None, run=_run, home=None):
                 dark = winreg.QueryValueEx(k, "AppsUseLightTheme")[0] == 0
         except (ImportError, OSError):
             pass
-        return {"dark": dark, "mono": ("Cascadia Mono", None), "name": "оформление Windows"}
+        return {"dark": dark, "mono": ("Cascadia Mono", None), "name": tr("оформление Windows")}
     scheme = run(["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"])
     theme = run(["gsettings", "get", "org.gnome.desktop.interface", "gtk-theme"]) or ""
     mono = split_font(run(["gsettings", "get", "org.gnome.desktop.interface", "monospace-font-name"]))
     dark = None
     if scheme:
         dark = "dark" in scheme or (theme.strip("'").lower().endswith("-dark") if "default" in scheme else False)
-    name = "оформление GNOME"
+    name = tr("оформление GNOME")
     kde = _ini(_read(os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "kdeglobals")))
     if dark is None and kde.has_section("Colors:Window"):
         c = norm_hex(kde.get("Colors:Window", "BackgroundNormal", fallback=""))
-        dark, name = (is_dark(c) if c else None), "оформление KDE"
+        dark, name = (is_dark(c) if c else None), tr("оформление KDE")
     if not mono[0] and kde.has_section("General"):
         mono = split_font(kde.get("General", "fixed", fallback=""))
     return {"dark": dark, "mono": mono if mono[0] else None, "name": name}
@@ -680,19 +682,19 @@ def resolve(cfg, terminal=None, platform=None, home=None, run=_run, gtk_probe=gt
             pass
         if probe and all(probe):
             bg, fg = probe
-            src["цвета"] = "тема GTK: окно терминала"
+            src["цвета"] = tr("тема GTK: окно терминала")
     if not (bg and fg) and matched in TERMINAL_DEFAULTS:
         bg, fg = bg or TERMINAL_DEFAULTS[matched][0], fg or TERMINAL_DEFAULTS[matched][1]
-        src["цвета"] = term["name"] + ": значения терминала по умолчанию"
+        src["цвета"] = term["name"] + tr(": значения терминала по умолчанию")
     if not (bg and fg):
         base = LIGHT if sysap["dark"] is False else DARK
         bg, fg = bg or base["bg"], fg or base["fg"]
-        src["цвета"] = (sysap["name"] + (": светлая" if sysap["dark"] is False else ": тёмная")) \
-            if sysap["dark"] is not None else "запасные значения"
+        src["цвета"] = (sysap["name"] + (tr(": светлая") if sysap["dark"] is False else tr(": тёмная"))) \
+            if sysap["dark"] is not None else tr("запасные значения")
     palette = term.get("palette") or PALETTE
-    src["палитра"] = term["name"] if term.get("palette") else "Tango (запасная)"
+    src["палитра"] = term["name"] if term.get("palette") else tr("Tango (запасная)")
     fam = term.get("font_family") or (sysap["mono"] or (None,))[0] or "monospace"
-    src["шрифт"] = term["name"] if term.get("font_family") else sysap["name"] if sysap["mono"] else "запасной"
+    src["шрифт"] = term["name"] if term.get("font_family") else sysap["name"] if sysap["mono"] else tr("запасной")
     size = FONT_SIZE
     # ручные значения из config.json
     legacy = split_font(cfg.get("font_mono")) if cfg.get("font_mono") else (None, None)
@@ -706,7 +708,7 @@ def resolve(cfg, terminal=None, platform=None, home=None, run=_run, gtk_probe=gt
     except (TypeError, ValueError):
         pass
     attention, danger = pick_signal(palette, bg, fg)
-    src["сигнальные"] = "янтарный и красный пульта, проверены на этом фоне"
+    src["сигнальные"] = tr("янтарный и красный пульта, проверены на этом фоне")
     if norm_hex(cfg.get("accent")) or norm_hex(cfg.get("danger")):
         attention, danger = norm_hex(cfg.get("accent")) or attention, norm_hex(cfg.get("danger")) or danger
         src["сигнальные"] = "config.json"
@@ -715,8 +717,13 @@ def resolve(cfg, terminal=None, platform=None, home=None, run=_run, gtk_probe=gt
             "sources": src, "files": term.get("files") or []}
 
 
+SOURCE_TITLES = Words({"цвета": "цвета", "палитра": "палитра", "шрифт": "шрифт", "сигнальные": "сигнальные"})
+
+
 def describe(theme):
-    lines = [f"фон {theme['bg']} · текст {theme['fg']} · «ждёт тебя» {theme['accent']} · «беда» {theme['danger']}",
-             f"шрифт {theme['font_family']} {theme['font_size']:g} · терминал: {theme['terminal'] or 'не определён'}"]
-    lines += [f"  {k}: {v}" for k, v in theme["sources"].items()]
+    lines = [tr("фон {a} · текст {b} · «ждёт тебя» {c} · «беда» {d}",
+                a=theme['bg'], b=theme['fg'], c=theme['accent'], d=theme['danger']),
+             tr("шрифт {a} {b:g} · терминал: {c}",
+                a=theme['font_family'], b=theme['font_size'], c=theme['terminal'] or tr('не определён'))]
+    lines += [f"  {SOURCE_TITLES.get(k, k)}: {v}" for k, v in theme["sources"].items()]
     return "\n".join(lines)

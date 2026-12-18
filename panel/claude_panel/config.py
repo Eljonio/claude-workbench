@@ -4,13 +4,16 @@ import copy
 import json
 import os
 
+from . import osdep
+
 HOME = os.path.expanduser("~")
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLAUDE_DIR = os.path.join(HOME, ".claude")
 SESSIONS_DIR = os.path.join(CLAUDE_DIR, "sessions")
 PROJECTS_DIR = os.path.join(CLAUDE_DIR, "projects")
 
-RUN_DIR = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "claude-panel")
+_DIRS = osdep.app_dirs(home=HOME)  # Linux: XDG, как раньше; macOS и Windows — их обычные места
+RUN_DIR = _DIRS["run"]
 BOARD_JSON = os.path.join(RUN_DIR, "board.json")
 BOARD_TXT = os.path.join(RUN_DIR, "board.txt")
 AUDIT_JSON = os.path.join(RUN_DIR, "audit.json")
@@ -24,17 +27,18 @@ REVIEW_DIR = os.path.join(RUN_DIR, "review")            # выжимки обо�
 HOOK_SEEN = os.path.join(RUN_DIR, "hook-delivered.json")  # что хук уже показал сессиям (без повторов)
 
 # Состояние, которое должно пережить перезагрузку (/run — tmpfs, чистится): маркеры живых сессий и очередь разбора
-STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "claude-panel")
+STATE_DIR = _DIRS["state"]
 LIVE_DIR = os.path.join(STATE_DIR, "live")              # <sid>.json — сессия открыта (SessionStart / пульт видел живой)
 TERMINAL_FILE = os.path.join(STATE_DIR, "terminal.json")  # в каком терминале открывали Claude Code — вид берём оттуда
 QUEUE_DIR = os.path.join(STATE_DIR, "review-queue")     # <sid>.json — оборвалась, аудитор ещё не разобрал
 
-CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "claude-panel")
+CONFIG_DIR = _DIRS["config"]
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
 STATE_FILE = os.path.join(CONFIG_DIR, "state.json")
 
-# как подписывать реплики человека в летописи и выжимках (по умолчанию — «Пользователь»)
-USER_LABEL = os.environ.get("CLAUDE_PANEL_USER") or "Пользователь"
+# как подписывать реплики человека в летописи и выжимках: переменная CLAUDE_PANEL_USER → "user_label" в config.json →
+# «Пользователь» / «User». Значение ставится в конце файла, когда уже есть load_config.
+USER_LABEL = ""
 # папка заметок (та же, что у vault-app): журналы сессий и летопись фактов
 VAULT_DIR = os.environ.get("VAULT_DIR") or "~/claude-vault"
 
@@ -59,6 +63,8 @@ DEFAULTS = {
         "danger": "",               # «беда»: красный, который не сливается с accent
         "font_family": "",          # например "JetBrains Mono"; пусто — шрифт терминала или системный моноширинный
         "font_size": 0,             # pt; пусто — 10 (пульт плотнее окна терминала)
+        "lang": "auto",             # язык: "auto" — как в системе (русская — русский, иначе английский), "ru", "en"
+        "user_label": "",           # как подписывать человека в летописи; пусто — «Пользователь» / «User»
     },
     "board": {
         "tail_kb": 512,             # сколько хвоста переписки читать при первом взгляде
@@ -80,6 +86,7 @@ DEFAULTS = {
         "event_debounce_s": 20,     # события копятся столько секунд, потом одной пачкой
         "typing_guard_s": 45,       # не вставлять тик, если пользователь недавно печатал в терминал аудитора
         "extra_args": [],
+        "risky_extra": [],          # свои шаблоны (regex) рискованных шагов сверх общего списка, например "ssh\\s+prod"
     },
     "hook": {
         "max_lines": 10,
@@ -133,7 +140,8 @@ def set_option(section, key, value):
     except OSError:
         data = {}
     if not isinstance(data, dict) or not isinstance(data.setdefault(section, {}), dict):
-        raise ValueError(f"{CONFIG_FILE}: раздел {section} — не объект")
+        from .i18n import tr
+        raise ValueError(tr("{file}: раздел {section} — не объект", file=CONFIG_FILE, section=section))
     data[section][key] = value
     os.makedirs(CONFIG_DIR, exist_ok=True)
     write_atomic(CONFIG_FILE, json.dumps(data, ensure_ascii=False, indent=1) + "\n", mode=0o644)
@@ -187,3 +195,14 @@ def write_atomic(path, data, mode=0o600):
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(data)
     os.replace(tmp, path)
+
+
+def _user_label():
+    label = os.environ.get("CLAUDE_PANEL_USER") or load_config()["panel"].get("user_label")
+    if label:
+        return str(label)
+    from .i18n import tr
+    return tr("Пользователь")
+
+
+USER_LABEL = _user_label()

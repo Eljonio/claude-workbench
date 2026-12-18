@@ -1,8 +1,12 @@
 # panel — the session panel with an auditor
 
-A desktop side panel for people who run several Claude Code sessions at once. It shows every open session with its
+A side panel for people who run several Claude Code sessions at once. It shows every open session with its
 subagents, warns about conflicts between sessions, and runs a separate, locked-down Claude Code "auditor" session that
 reviews what the others are doing and keeps a log of state-changing facts for the memory in [`../vault`](../vault).
+
+On Linux with X11 it is a window docked to the edge of the screen. Everywhere else (Wayland, macOS, Windows) the same
+view runs inside your terminal: `claude-panel tui`. The interface is in English or Russian and follows the system
+language.
 
 The panel only reads Claude Code's local files, so watching sessions costs no tokens. Only the optional auditor uses
 the API.
@@ -61,6 +65,38 @@ remark). Colours and font come from your own system, see [Look from the system](
 - **Dock icon** (`claude-panel install-dock`, GNOME): adds a "Claude panel" launcher to the favourites. A click runs
   `claude-panel up` — the panel is on screen and expanded whatever state it was in. Right click: hide, check now,
   restart the auditor, pin or unpin. Added because a hidden panel is easy to lose if you forget the shortcut.
+
+## The panel in a terminal
+
+`claude-panel tui` draws the same panel inside the terminal you already have open: sessions, subagents, warnings and
+the auditor's remarks. It needs only Python's standard library, so it runs where the window can't: Linux with Wayland,
+macOS, Windows, a remote machine over ssh.
+
+- **Colours**: it sets none of its own. Text and background are the terminal's defaults, "waiting for you" is the
+  terminal's yellow, trouble is its red, so the panel matches your theme without any settings. `NO_COLOR` turns the
+  colours off.
+- **Keys**: `q` quit, `r` refresh now, `↑` `↓` or `j` `k` scroll, `PgUp` `PgDn`, `Home` `End`.
+- **One frame**: `claude-panel tui --once` prints the panel once and exits; the same happens when the output is piped.
+- **Hooks keep working**: when no panel window is running, the terminal panel keeps `board.json` fresh, so the
+  `hook-prompt` hook still tells each session what the others are doing.
+- **Text from sessions is sanitised**: chat titles and prompts are printed without control characters, so a session
+  can't send escape sequences to your terminal through the panel.
+- **The auditor lives in the window.** The terminal panel shows its remarks while the window is running; it doesn't
+  start an auditor of its own yet.
+
+## Language
+
+English or Russian. The order: `CLAUDE_PANEL_LANG=ru|en`, then `"lang"` in the `panel` section of `config.json`
+(`"auto"`, `"ru"`, `"en"`), then the system language (a Russian locale gives Russian, anything else English).
+A running window picks up a new language after a restart.
+
+The language covers the window, the terminal panel, CLI messages, the text the hook gives to other sessions, the
+ticks sent to the auditor and the auditor's prompt ([`auditor/prompt.md`](auditor/prompt.md) in Russian,
+[`auditor/prompt.en.md`](auditor/prompt.en.md) in English, so its remarks and facts come in the same language), and
+the headers of newly created journal notes. Journal notes that already exist keep their language.
+
+The strings in the code are Russian; the English ones are in [`claude_panel/i18n.py`](claude_panel/i18n.py). A test
+fails if a string has no translation or loses a placeholder.
 
 ## Look from the system
 
@@ -131,9 +167,17 @@ SessionStart / SessionEnd hooks ──► journal_sessions.md, live markers, rev
 
 ## Requirements
 
+For the panel in a terminal (`claude-panel tui`, `board`, the hooks):
+
+- Python 3.9 or newer (3.11 or newer to read an Alacritty theme, which is TOML). No other dependencies.
+- Any terminal that understands ANSI escape sequences: every Linux and macOS terminal, Windows Terminal, the Windows
+  10+ console.
+
+For the desktop window with the auditor, additionally:
+
 - Linux with an **X11** session. Docking, keep-above and window switching (libwnck) don't work under Wayland.
 - `gnome-terminal`, used to find a session's window by its title.
-- Python 3 (developed on 3.12) with PyGObject, GTK 3, VTE 2.91 and libwnck 3. On Ubuntu:
+- PyGObject, GTK 3, VTE 2.91 and libwnck 3. On Ubuntu:
   `sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 gir1.2-wnck-3.0`
 - Claude Code CLI, by default at `~/.local/bin/claude` (`auditor.claude_bin`).
 
@@ -145,10 +189,15 @@ The workbench installer wires it up with `./install.sh --panel`. By hand:
 
 ```bash
 ln -sf "$PWD/panel/bin/claude-panel" ~/.local/bin/claude-panel
-claude-panel open        # start the panel (needs $DISPLAY)
+claude-panel tui         # the panel in this terminal (any OS)
+claude-panel open        # the desktop window (Linux, X11)
 claude-panel board       # text summary of all sessions, no GUI
 claude-panel install-dock
 ```
+
+On Windows there is a wrapper next to the other workbench commands: `claude-panel.cmd tui` (it runs
+`python panel\bin\claude-panel`). The installer doesn't add the panel's hooks on Windows; the terminal panel reads the
+sessions by itself and doesn't need them.
 
 Hooks in `~/.claude/settings.json` (the installer merges them without touching other settings):
 
@@ -175,6 +224,7 @@ claude-panel install-dock                    # GNOME launcher with a right-click
 claude-panel auditor on|off|status           # same as the switch in the panel
 claude-panel auditor show|hide               # show or hide the auditor terminal; the auditor keeps working
 claude-panel restart-auditor | tick          # restart the auditor / send it a check now
+claude-panel tui [--once]                    # the panel in the terminal; --once prints one frame
 claude-panel board                           # text summary without the GUI
 claude-panel theme                           # where the look came from: terminal, OS theme or config.json
 claude-panel journal-reap                    # find sessions that died without SessionEnd
@@ -193,7 +243,7 @@ The session overview, the hook and the session journal keep working; dropped ses
 ```json
 {"panel":   {"width": 480, "refresh_s": 1.5, "autoclose_grace_s": 60, "show_on_session_start": true,
              "theme": "auto", "bg": "", "fg": "", "accent": "", "danger": "",
-             "font_family": "", "font_size": 0},
+             "font_family": "", "font_size": 0, "lang": "auto", "user_label": ""},
  "board":   {"agents_recent_h": 2, "repo_window_min": 20, "unaccepted_min": 10, "conflict_ignore": []},
  "auditor": {"enabled": true, "window_visible": true, "model": null, "effort": null, "tick_min": 15,
              "event_debounce_s": 20, "cwd": "~", "risky_extra": []},
@@ -207,18 +257,26 @@ The session overview, the hook and the session journal keep working; dropped ses
 | Variable | Default | Purpose |
 |---|---|---|
 | `VAULT_DIR` | `~/claude-vault` | notes folder for `project/journal_sessions.md`, `project/journal_auto.md` and the archive |
-| `CLAUDE_PANEL_USER` | `Пользователь` | label for the human's messages in digests sent to the auditor |
+| `CLAUDE_PANEL_LANG` | system language | `ru` or `en`; overrides `panel.lang` |
+| `CLAUDE_PANEL_USER` | `User` / `Пользователь` | label for the human's messages in digests sent to the auditor; `panel.user_label` does the same |
 | `XDG_RUNTIME_DIR`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME` | standard | runtime files, live markers and queue, config |
+
+Where the files live on other systems: on macOS the config and state stay in `~/.config` and `~/.local/state`, the
+runtime files go to `$TMPDIR/claude-panel`; on Windows the config is in `%APPDATA%\claude-panel`, everything else in
+`%LOCALAPPDATA%\claude-panel`.
 
 The journal files are capped at 40 KB each; older lines move to monthly archive files.
 
 ## Limitations
 
-- The panel window runs on Linux with X11 and GNOME Terminal only. The look is already read from other terminals and
-  from macOS and Windows settings (see "Look from the system"), but there is no window for those systems yet.
+- The desktop window runs on Linux with X11 and GNOME Terminal only; on Wayland, macOS and Windows the panel runs in
+  a terminal (`claude-panel tui`). The auditor lives in the window, so those systems have no auditor yet.
+- The terminal panel on macOS and Windows is covered by CI (the tests and a one-shot run on GitHub-hosted machines);
+  nobody has used it there day to day. On Windows a session's parent process, start time and tty aren't read, and
+  the hooks aren't installed.
 - Jumping to a window works by title: Claude Code sets the terminal title to `✳ <chat title>`, and GNOME Terminal
   doesn't expose which window a tab belongs to. A session in an inactive tab can't be found.
 - It reads Claude Code's internal, undocumented files (`~/.claude/sessions`, transcript JSONL). A Claude Code update
   can change their format.
-- The UI, the hook output, the journal and the auditor prompt are in Russian.
+- English is a translation of the Russian strings, and the comments in the code are in Russian.
 - Auditor sessions are saved like normal chats and show up in `/resume` as "auditor".

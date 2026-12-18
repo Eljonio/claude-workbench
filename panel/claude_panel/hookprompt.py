@@ -11,6 +11,7 @@ import sys
 import time
 
 from . import config as C
+from .i18n import tr
 
 
 def _load_board(cfg):
@@ -61,8 +62,8 @@ def _facts_block(sid, board, cfg, seen, now):
     if not rows:
         return []
     path = J.short_cwd(C.jpath(cfg, "auto")) or C.jpath(cfg, "auto")
-    out = [f"[Летопись пульта: факты, которых ещё нет в памяти — перенеси в стол агента / project_open_tasks "
-           f"и поставь [x] в {path}]"]
+    out = [tr("[Летопись пульта: факты, которых ещё нет в памяти — перенеси в стол агента / project_open_tasks и "
+              "поставь [x] в {path}]", path=path)]
     from datetime import datetime
     for fid, ts, body in sorted(rows, key=lambda r: r[1]):
         shown[fid] = now
@@ -73,18 +74,18 @@ def _facts_block(sid, board, cfg, seen, now):
 def build(sid, board, audit, cfg, now=None, seen=None):
     from .collector import cut, fmt_dur, short_path, WAITING_WORDS, AGENT_WORDS, is_human_session
     now = now or time.time()
-    words = {"busy": "работает", "idle": "ждёт пользователя", "shell": "ждёт пользователя, в фоне команда"}
+    words = {"busy": tr("работает"), "idle": tr("ждёт пользователя"), "shell": tr("ждёт пользователя, в фоне команда")}
     mine = [s for s in board.get("sessions", []) if s.get("sid") == sid]
     others = [s for s in board.get("sessions", []) if s.get("sid") != sid and is_human_session(s)]
     lines = []
     # один чат в нескольких терминалах — это про меня, важно
     if len(mine) > 1:
-        lines.append(f"⚠ Этот же чат открыт ещё в {len(mine) - 1} терминале(ах) (pid "
-                     f"{', '.join(str(s['pid']) for s in mine)}): ответы могут перемешаться, скажи пользователю закрыть лишний.")
+        lines.append(tr("⚠ Этот же чат открыт ещё в {a} терминале(ах) (pid {b}): ответы могут перемешаться, скажи "
+                        "пользователю закрыть лишний.", a=len(mine) - 1, b=', '.join(str(s['pid']) for s in mine)))
     for s in mine[:1]:
         for w in s.get("warnings", []):
             if w.get("kind") == "repo":
-                lines.append(f"⚠ {w['text']} — перед правкой git status, чужое не трогать.")
+                lines.append(tr("⚠ {a} — перед правкой git status, чужое не трогать.", a=w['text']))
     n_mine = len(lines)  # сюда же встанут замечания аудитора — важнее списка других сессий
     # другие сессии: сначала работающие, потом по свежести
     by_sid = {}
@@ -95,25 +96,25 @@ def build(sid, board, audit, cfg, now=None, seen=None):
     for g in groups:
         s = g[0]
         st = s.get("status")
-        word = WAITING_WORDS.get(s.get("waiting_for") or "", "ждёт ответа") if st == "waiting" else words.get(st, st)
+        word = WAITING_WORDS.get(s.get("waiting_for") or "", tr("ждёт ответа")) if st == "waiting" else words.get(st, st)
         since = s.get("status_since")
         part = f"• «{cut(s.get('title'), 48)}»"
         if len(g) > 1:
-            part += f" ({len(g)} терминала)"
+            part += tr(" ({a} терминала)", a=len(g))
         part += f" — {word}"
         if since:
             part += f" {fmt_dur(now - since)}"
         if s.get("repo"):
-            part += f"; правит {short_path(s['repo'])}"
+            part += tr("; правит {a}", a=short_path(s['repo']))
         run = [a for a in s.get("agents", []) if a.get("state") in ("running", "stale")]
         if run:
-            part += "; агенты: " + ", ".join(f"{a['type']} «{cut(a['desc'], 30)}»" for a in run[:2])
+            part += tr("; агенты: ") + ", ".join(f"{a['type']} «{cut(a['desc'], 30)}»" for a in run[:2])
             if len(run) > 2:
                 part += f" +{len(run) - 2}"
         if any(w.get("kind") == "unaccepted" for w in s.get("warnings", [])):
-            part += "; результат агента ещё не принят"
+            part += tr("; результат агента ещё не принят")
         if s.get("last_prompt"):
-            part += f"; запрос: «{cut(s['last_prompt'], 70)}»"
+            part += tr("; запрос: «{a}»", a=cut(s['last_prompt'], 70))
         lines.append(part)
     # замечания аудитора про эту сессию: каждое — один раз и не старше часа (иначе оно «повторяется весь вечер»)
     from . import journal as J
@@ -121,7 +122,7 @@ def build(sid, board, audit, cfg, now=None, seen=None):
     first = J.load_json(os.path.join(C.RUN_DIR, "audit-seen.json"), {})
     max_age = cfg["hook"].get("audit_max_age_min", 60) * 60
     shown = seen.setdefault("audit", {}).setdefault(sid[:8], {})
-    aud_lines = []
+    aud_lines, aud_word = [], tr("Аудитор")
     for it in audit:
         target = str(it.get("session") or "")
         if target and sid and (sid.startswith(target) or target.startswith(sid[:8])):
@@ -131,14 +132,15 @@ def build(sid, board, audit, cfg, now=None, seen=None):
             if len(aud_lines) >= 3:
                 break
             shown[k] = now
-            aud_lines.append(f"Аудитор ({it.get('level', 'info')}): {cut(it.get('text'), 180)}")
+            aud_lines.append(f"{aud_word} ({it.get('level', 'info')}): {cut(it.get('text'), 180)}")
     lines[n_mine:n_mine] = aud_lines[:3]
     facts = _facts_block(sid, board, cfg, seen, now)
-    if not others and not any(l.startswith(("⚠", "Аудитор")) for l in lines):
+    if not others and not any(l.startswith(("⚠", aud_word)) for l in lines):
         lines = []
     out = []
     if lines:
-        head = "[Пульт Claude: другие открытые сессии пользователя — справка для координации, не пересказывай без повода]"
+        head = tr("[Пульт Claude: другие открытые сессии пользователя — справка для координации, не пересказывай "
+                  "без повода]")
         hc = cfg["hook"]
         out, total = [head], len(head)
         for l in lines:
@@ -172,10 +174,9 @@ def main():
         sid = sid or os.environ.get("CLAUDE_CODE_SESSION_ID", "")
         cfg = C.load_config()
         board = _load_board(cfg)
-        import fcntl
+        from . import osdep
         C.ensure_run_dir()
-        with open(C.HOOK_SEEN + ".lock", "w") as lk:
-            fcntl.flock(lk, fcntl.LOCK_EX)
+        with osdep.locked(C.HOOK_SEEN + ".lock"):
             try:
                 with open(C.HOOK_SEEN, encoding="utf-8") as f:
                     seen = json.load(f)

@@ -11,6 +11,8 @@
 """
 import re
 
+from .i18n import tr
+
 GLYPHS = re.compile(r"^[\s✳✱✻◐◑◒◓⠀-⣿·•*⏺✻✽✶✢]+")
 
 
@@ -25,7 +27,7 @@ def activate(session, sessions, timestamp=0, dry_run=False):
     from gi.repository import Wnck
     screen = Wnck.Screen.get_default()
     if screen is None:
-        return False, "нет X-экрана"
+        return False, tr("нет X-экрана")
     screen.force_update()
     wins = [w for w in screen.get_windows()
             if (w.get_class_group_name() or "").lower().startswith("gnome-terminal")]
@@ -35,7 +37,7 @@ def activate(session, sessions, timestamp=0, dry_run=False):
         # заголовок мог обрезаться — пробуем по началу
         cand = [w for w in wins if any(_norm(w.get_name()) and n.startswith(_norm(w.get_name())[:30]) for n in names)]
     if not cand:
-        return False, "окно не найдено — сессия, видимо, в неактивной вкладке"
+        return False, tr("окно не найдено — сессия, видимо, в неактивной вкладке")
     note = ""
     if len(cand) > 1:
         same = sorted([s for s in sessions if s.get("title") == session.get("title")], key=lambda s: s.get("order") or 0)
@@ -43,10 +45,10 @@ def activate(session, sessions, timestamp=0, dry_run=False):
         idx = next((i for i, s in enumerate(same) if s.get("pid") == session.get("pid")), 0)
         if len(cand) == len(same):
             win = cand[idx]
-            note = "окон с таким названием несколько — выбрал по порядку открытия"
+            note = tr("окон с таким названием несколько — выбрал по порядку открытия")
         else:
             win = cand[min(idx, len(cand) - 1)]
-            note = "окон с таким названием несколько — выбор приблизительный"
+            note = tr("окон с таким названием несколько — выбор приблизительный")
     else:
         win = cand[0]
     if dry_run:

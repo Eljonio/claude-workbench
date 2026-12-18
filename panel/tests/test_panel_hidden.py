@@ -18,6 +18,10 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from claude_panel import i18n  # noqa: E402
+
+i18n.set_lang("ru")  # проверки сверяют русские строки
+
 from claude_panel import config as C  # noqa: E402
 from claude_panel import journal as J  # noqa: E402
 

@@ -41,12 +41,31 @@ jobs:
           call "%USERPROFILE%\claude-workbench\bin\vault.cmd" issues
           call "%USERPROFILE%\claude-workbench\bin\vault.cmd" fact ls
   panel:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ['3.12']
+        include:
+          - os: ubuntu-latest
+            python: '3.9'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: ${{ matrix.python }}
       - name: Panel tests (GTK tests skip without GTK/VTE)
         working-directory: panel
         run: python -m unittest discover -s tests -v
+      - name: The terminal panel and the text summary answer
+        working-directory: panel
+        shell: bash
+        run: |
+          python bin/claude-panel tui --once
+          CLAUDE_PANEL_LANG=ru python bin/claude-panel tui --once
+          python bin/claude-panel board
+      - name: The Windows wrapper answers
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: call bin\claude-panel.cmd tui --once

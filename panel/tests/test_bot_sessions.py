@@ -14,6 +14,10 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from claude_panel import i18n  # noqa: E402
+
+i18n.set_lang("ru")  # проверки сверяют русские строки
+
 from claude_panel import collector as K  # noqa: E402
 from claude_panel import config as C  # noqa: E402
 from claude_panel import journal as J  # noqa: E402

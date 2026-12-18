@@ -33,8 +33,10 @@ from . import auditor as A  # noqa: E402
 from . import config as C  # noqa: E402
 from . import journal as J  # noqa: E402
 from . import theme as T  # noqa: E402
-from .collector import (AGENT_WORDS, Collector, cut, diff_events, fmt_dur, is_human_session,  # noqa: E402
-                        short_path, status_word, write_board)
+from . import view as V  # noqa: E402
+from .collector import Collector, diff_events, is_human_session, write_board  # noqa: E402
+from .i18n import tr  # noqa: E402
+from .view import AGENT_CLS, LEVEL_CLS, MARKS, STATUS_CLS  # noqa: E402
 
 AUDIT_SEEN = os.path.join(C.RUN_DIR, "audit-seen.json")  # ключ замечания → когда впервые появилось
 
@@ -70,12 +72,6 @@ window.cp, .cp-main, .cp-strip { background-color: @cp_bg; color: @cp_fg; }
 .cp vte-terminal { padding: 6px 8px; }
 """
 
-# значок и вид строки по состоянию сессии: цвет получает только то, что ждёт пользователя
-MARKS = {"busy": ("●", ""), "shell": ("●", ""), "idle": ("●", "attn"), "waiting": ("▲", "attn"), "dead": ("○", "dimmer")}
-STATUS_CLS = {"busy": "dim", "shell": "dim", "idle": "attn", "waiting": "attn-strong", "dead": "dimmer"}
-AGENT_CLS = {"running": ("", "dim"), "stale": ("attn", "attn"), "blocked": ("attn", "attn"), "done": ("dim", "dimmer"),
-             "failed": ("bad", "bad"), "killed": ("bad", "bad")}  # (значок, хвост)
-LEVEL_CLS = {"high": ("!", "bad"), "warn": ("!", "attn"), "info": ("·", "dim")}
 
 
 def build_css(theme):
@@ -88,16 +84,6 @@ def build_css(theme):
 # Столько знаков в строке GTK закладывает, когда считает высоту текста с переносом (блок замечаний): меньше, чем
 # влезает на деле, — под текстом остаётся пустота, больше — последняя строка уходит под прокрутку.
 WRAP_CHARS = 60
-
-
-def plural(n, one, few, many):
-    """1 сессия · 2 сессии · 5 сессий."""
-    n10, n100 = abs(n) % 10, abs(n) % 100
-    if n10 == 1 and n100 != 11:
-        return one
-    if 2 <= n10 <= 4 and not 12 <= n100 <= 14:
-        return few
-    return many
 
 
 def flat_button(tip, cb, icon=None, text=None, toggle=False):
@@ -236,7 +222,7 @@ class Panel:
         prov.load_from_data(build_css(self.theme).encode())
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 10)
-        w = self.win = Gtk.Window(title="Пульт Claude")
+        w = self.win = Gtk.Window(title=tr("Пульт Claude"))
         add_class(w, "cp")
         w.set_decorated(False)
         w.set_type_hint(Gdk.WindowTypeHint.UTILITY)
@@ -253,7 +239,7 @@ class Panel:
         # --- свёрнутая полоска
         self.strip = Gtk.EventBox()
         add_class(self.strip, "cp-strip")
-        self.strip.set_tooltip_text("Развернуть пульт")
+        self.strip.set_tooltip_text(tr("Развернуть пульт"))
         self.strip.connect("button-press-event", lambda *_: self.set_collapsed(False))
         self.strip.connect("realize", self.hand_cursor)
         self.strip_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -266,16 +252,16 @@ class Panel:
         outer.pack_start(main, True, True, 0)
 
         head = hbox(6, "cp-header")
-        head.pack_start(label("Пульт Claude", ["bold"]), False, False, 0)
+        head.pack_start(label(tr("Пульт Claude"), ["bold"]), False, False, 0)
         self.summary = label("", ["dim"], ellipsize=True)
         self.summary_text = None
         head.pack_start(self.summary, True, True, 0)
         self.pinned = bool(self.state.get("pinned"))
         self.pin_sync = False
         self.pin_btn = flat_button("", self.on_pin_toggled, icon="view-pin-symbolic", toggle=True)
-        head.pack_end(flat_button("Убрать пульт с экрана (он продолжит работать)\nВернуть: Ctrl+Alt+P",
+        head.pack_end(flat_button(tr("Убрать пульт с экрана (он продолжит работать)\nВернуть: Ctrl+Alt+P"),
                                   lambda *_: self.set_hidden(True), icon="window-close-symbolic"), False, False, 0)
-        head.pack_end(flat_button("Свернуть в полоску у края экрана", lambda *_: self.set_collapsed(True),
+        head.pack_end(flat_button(tr("Свернуть в полоску у края экрана"), lambda *_: self.set_collapsed(True),
                                   icon="go-next-symbolic"), False, False, 0)
         head.pack_end(self.pin_btn, False, False, 0)
         main.pack_start(head, False, False, 0)
@@ -299,13 +285,13 @@ class Panel:
         # Когда окно аудитора скрыто, нижней половины нет вовсе и всё место достаётся списку сессий.
         zone = vbox(1, "aud-bar")
         r1 = hbox(4)
-        r1.pack_start(label("Аудитор", ["bold"]), False, False, 0)
+        r1.pack_start(label(tr("Аудитор"), ["bold"]), False, False, 0)
         self.aud_switch = flat_button("", None, text="", toggle=True)
         self.aud_switch.connect("notify::active", self.on_aud_switch)
         r1.pack_start(self.aud_switch, False, False, 0)
-        b1 = flat_button("Попросить аудитора проверить сессии прямо сейчас", lambda *_: self.request_tick(),
-                         text="проверить")
-        b2 = flat_button("Перезапустить аудитора", lambda *_: self.restart_auditor(), icon="view-refresh-symbolic")
+        b1 = flat_button(tr("Попросить аудитора проверить сессии прямо сейчас"), lambda *_: self.request_tick(),
+                         text=tr("проверить"))
+        b2 = flat_button(tr("Перезапустить аудитора"), lambda *_: self.restart_auditor(), icon="view-refresh-symbolic")
         self.win_btn = flat_button("", lambda *_: self.set_window_visible(not self.acfg.get("window_visible", True)),
                                    icon="utilities-terminal-symbolic")
         r1.pack_end(self.win_btn, False, False, 0)
@@ -336,8 +322,8 @@ class Panel:
         self.term = None
         dead = vbox(6)
         dead.set_valign(Gtk.Align.CENTER)
-        dead.pack_start(label("аудитор закрыт", ["dim"], xalign=0.5), False, False, 0)
-        rb = flat_button("Запустить аудитора заново", lambda *_: self.restart_auditor(), text="запустить")
+        dead.pack_start(label(tr("аудитор закрыт"), ["dim"], xalign=0.5), False, False, 0)
+        rb = flat_button(tr("Запустить аудитора заново"), lambda *_: self.restart_auditor(), text=tr("запустить"))
         rb.set_halign(Gtk.Align.CENTER)
         dead.pack_start(rb, False, False, 0)
         self.term_stack.add_named(dead, "dead")
@@ -401,14 +387,14 @@ class Panel:
                             "-set", "_NET_WM_STRUT_PARTIAL", ", ".join(map(str, vals))],
                            timeout=3, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError) as e:
-            log("закрепить пульт не удалось:", e)
+            log(tr("закрепить пульт не удалось:"), e)
 
     def set_pinned(self, value):
         value = bool(value)
         if value != self.pinned:
             self.pinned = self.state["pinned"] = value
             C.save_state(self.state)
-            log("пульт закреплён" if value else "пульт откреплён")
+            log(tr("пульт закреплён") if value else tr("пульт откреплён"))
         self.sync_pin_ui()
         self.apply_strut()
 
@@ -421,8 +407,8 @@ class Panel:
         self.pin_btn.set_active(self.pinned)
         self.pin_sync = False
         self.pin_btn.set_tooltip_text(
-            "Пульт закреплён: развёрнутые окна заканчиваются у его края.\nНажмите — будет снова висеть поверх окон" if self.pinned
-            else "Закрепить: развёрнутые окна не будут уходить под пульт")
+            tr("Пульт закреплён: развёрнутые окна заканчиваются у его края.\nНажмите — будет снова висеть поверх окон")
+            if self.pinned else tr("Закрепить: развёрнутые окна не будут уходить под пульт"))
 
     def on_paned_alloc(self, paned, alloc):
         # сигнал идёт после того, как GTK уже переставил разделитель под новую высоту — возвращаем терминалу его высоту
@@ -495,7 +481,7 @@ class Panel:
         self.hidden = value
         self.state["hidden"] = value
         C.save_state(self.state)
-        log("пульт скрыт" if value else "пульт показан")
+        log(tr("пульт скрыт") if value else tr("пульт показан"))
         if value:
             self.apply_strut()
             self.win.hide()
@@ -521,7 +507,7 @@ class Panel:
 
     def watch_theme(self):
         """Следить за тем, из чего собран вид: тема ОС, профиль терминала, файлы его настроек — и перекрашиваться."""
-        log("вид:", T.describe(self.theme).replace("\n", " | "))
+        log(tr("вид:"), T.describe(self.theme).replace("\n", " | "))
         st = Gtk.Settings.get_default()
         for prop in ("gtk-theme-name", "gtk-application-prefer-dark-theme"):
             st.connect("notify::" + prop, self.theme_changed)
@@ -577,7 +563,7 @@ class Panel:
             self.view_sig = self.strip_sig = None
             if self.board:
                 self.render(self.board)
-            log("вид сменился:", T.describe(self.theme).replace("\n", " | "))
+            log(tr("вид сменился:"), T.describe(self.theme).replace("\n", " | "))
         return False
 
     def show_toast(self, text, sec=6):
@@ -596,18 +582,9 @@ class Panel:
     def render(self, board):
         now = time.time()
         sess = board["sessions"]
-        busy = sum(1 for s in sess if s["status"] in ("busy", "shell"))
-        waiting = sum(1 for s in sess if s["status"] in ("idle", "waiting"))
-        nwarn = len(board["warnings"])
-        parts = [] if sess else ["сессий нет"]  # сколько всего — видно по списку, в шапке только расклад
-        if busy:
-            parts.append(f"{busy} {plural(busy, 'работает', 'работают', 'работают')}")
-        if waiting:  # единственное цветное место шапки: сколько сессий ждут пользователя
-            parts.append(f'<span foreground="{self.theme["accent"]}">{waiting} '
-                         f'{plural(waiting, "ждёт", "ждут", "ждут")} тебя</span>')
-        if nwarn:
-            parts.append(f"⚠ {nwarn}")
-        summary = " · ".join(parts)
+        # сколько всего сессий — видно по списку, в шапке только расклад; цветное место одно: сколько ждут человека
+        summary = " · ".join(f'<span foreground="{self.theme["accent"]}">{text}</span>' if cls == "attn" else text
+                             for text, cls in V.summary_parts(board))
         if summary != self.summary_text:
             self.summary_text = summary
             self.summary.set_markup(summary)
@@ -627,48 +604,19 @@ class Panel:
             for ch in self.list_box.get_children():
                 self.list_box.remove(ch)
             if not sess:
-                self.list_box.pack_start(label("открытых сессий Claude нет", ["empty"], xalign=0.5), False, False, 0)
+                self.list_box.pack_start(label(tr("открытых сессий Claude нет"), ["empty"], xalign=0.5), False, False, 0)
             for s, m in zip(sess, cards):
                 self.list_box.pack_start(self.card_widget(s, m), False, False, 0)
             self.list_box.show_all()
 
     def card_model(self, s, now):
-        since = fmt_dur(now - s["status_since"]) if s.get("status_since") else ""
-        place = short_path(s["repo"]) if s.get("repo") else short_path(s["cwd"])
-        # на карточке — только папка, и только если она о чём-то говорит (репо, который правят, или не домашняя);
-        # pid и терминал нужны редко — они в подсказке
-        where = f"правит {place}" if s.get("repo") else place if place != "~" else ""
-        meta = f"{short_path(s['cwd'])} · pid {s['pid']}"
-        if s.get("tty"):
-            meta += f" · {s['tty']}"
-        if s.get("kind") and s["kind"] != "interactive":
-            meta += f" · {s['kind']}"
-        agents = []
-        for a in s["agents"]:
-            if a["state"] in ("running", "stale"):
-                when = f"{fmt_dur(now - (a['started'] or now))}"
-                if a["state"] == "stale":
-                    when = f"молчит {fmt_dur(now - a['last_activity'])}"
-                word = f"работает {when}" if a["state"] == "running" else when
-                mark = "▸"
-            else:
-                word = f"{AGENT_WORDS.get(a['state'], a['state'])} {fmt_dur(now - a['ended'])} назад" if a["ended"] else a["state"]
-                mark = "✓" if a["state"] == "done" else "✗"
-            agents.append({"state": a["state"], "mark": mark, "type": a["type"], "desc": a["desc"],
-                           "word": word, "model": a.get("model") or "", "depth": a.get("depth") or 1})
-        away = s.get("away") or {}
-        return {
-            "title": s["title"] or s["short"], "status": s["status"], "word": status_word(s), "since": since,
-            "meta": meta, "where": where, "prompt": cut(s.get("last_prompt"), 220) if s.get("last_prompt") else "",
-            "away": cut(away.get("text"), 150) if away.get("text") and not away.get("stale") else "",
-            "warnings": [(w["level"], w["text"]) for w in s["warnings"]], "agents": agents,
-        }
+        return V.card_model(s, now)
 
     def card_widget(self, s, m):
         """Сессия — несколько строк текста, как в терминале: значок состояния, название, справа — что делает
         и сколько; ниже тусклее — папка, последний запрос, сводка, предупреждения и агенты."""
         eb = Gtk.EventBox()
-        eb.set_tooltip_text("Перейти к окну этого терминала\n" + m["meta"])
+        eb.set_tooltip_text(tr("Перейти к окну этого терминала") + "\n" + m["meta"])
         st = m["status"] if m["status"] in ("busy", "idle", "waiting", "shell") else "dead"
         mark, mark_cls = MARKS[st]
         row = hbox(0, "row")
@@ -719,7 +667,7 @@ class Panel:
             if not ok or note:
                 self.show_toast(note)
         except Exception as e:  # Wnck недоступен и т. п.
-            self.show_toast(f"не удалось переключить окно: {e}")
+            self.show_toast(tr("не удалось переключить окно: {e}", e=e))
         return True
 
     def render_strip(self, board):
@@ -752,8 +700,7 @@ class Panel:
             upd_s = str(upd)[:16]
         on = C.auditor_enabled(self.cfg)
         # состояние самого аудитора пишет aud_status слева, здесь — только про замечания
-        meta = "" if not on else f"замечаний: {len(items)} · {upd_s}" if items and upd_s else \
-            f"замечаний: {len(items)}" if items else "замечаний нет" if upd else "ещё не проверял"
+        meta = V.audit_meta(on, len(items), upd_s, bool(upd))
         titles = {s["short"]: s["title"] for s in (self.board or {}).get("sessions", [])}
         model = [(i.get("level", "info"), i.get("text", ""), i.get("session", ""), i.get("title", ""), i.get("time", ""))
                  for i in items]
@@ -769,7 +716,7 @@ class Panel:
         for lvl, text, sess, title, tm in sorted(model, key=lambda x: order.get(x[0], 3)):
             lvl = lvl if lvl in order else "info"
             mark, cls = LEVEL_CLS[lvl]
-            who = title or titles.get(str(sess)[:8]) or (str(sess)[:8] if sess else "общее")
+            who = title or titles.get(str(sess)[:8]) or (str(sess)[:8] if sess else tr("общее"))
             box = hbox(0, "note")
             ml = label(mark + " ", [cls, "bold"])
             ml.set_valign(Gtk.Align.START)
@@ -830,12 +777,12 @@ class Panel:
             titles = {s["short"]: s["title"] for s in (self.board or {}).get("sessions", [])}
             added = J.append_facts(self.cfg, data.get("facts"), titles, now)
             if added:
-                log(f"летопись: +{len(added)} факт(ов)")
+                log(tr("летопись: +{a} факт(ов)", a=len(added)))
             n = J.mark_carried(self.cfg, data.get("carried"))
             if n:
-                log(f"летопись: {n} факт(ов) уже в памяти — [x]")
+                log(tr("летопись: {n} факт(ов) уже в памяти — [x]", n=n))
         except Exception:
-            log("летопись:", traceback.format_exc())
+            log(tr("летопись:"), traceback.format_exc())
 
     def visible_items(self):
         """Замечания без устаревших: одно и то же не показываем дольше audit_max_age_min.
@@ -897,7 +844,7 @@ class Panel:
                 self.last_reap = now
                 reaped = J.reap(self.cfg, skip_sids=live)
                 if reaped:
-                    log("журнал: оборвались без SessionEnd:", len(reaped))
+                    log(tr("журнал: оборвались без SessionEnd:"), len(reaped))
                     GLib.idle_add(self.on_reaped, len(reaped))
                 due = [(i, b) for i, _, b in J.unsynced(self.cfg, self.jcfg["unsynced_min"], now=now)
                        if i not in self.unsynced_asked]
@@ -933,7 +880,7 @@ class Panel:
         else:
             self.no_sessions_since = self.no_sessions_since or now
             if (self.started_by_hook or self.seen_session) and now - self.no_sessions_since > self.pcfg["autoclose_grace_s"]:
-                log("сессий Claude не осталось — закрываюсь")
+                log(tr("сессий Claude не осталось — закрываюсь"))
                 self.quit()
                 return False
         if on:
@@ -959,13 +906,13 @@ class Panel:
             try:
                 C.set_option("auditor", "enabled", value)
             except (OSError, ValueError) as e:
-                self.show_toast(f"не удалось записать в конфиг: {e}")
+                self.show_toast(tr("не удалось записать в конфиг: {e}", e=e))
                 self.sync_auditor_ui()
                 return
         was = C.auditor_enabled(self.cfg)
         self.acfg["enabled"] = value
         if value != was:
-            log("аудитор включён" if value else "аудитор выключен")
+            log(tr("аудитор включён") if value else tr("аудитор выключен"))
         if value:
             if not self.auditor_alive:
                 self.start_auditor()
@@ -988,29 +935,29 @@ class Panel:
             try:
                 C.set_option("auditor", "window_visible", value)
             except (OSError, ValueError) as e:
-                self.show_toast(f"не удалось записать в конфиг: {e}")
+                self.show_toast(tr("не удалось записать в конфиг: {e}", e=e))
                 return
         if value != bool(self.acfg.get("window_visible", True)):
-            log("окно аудитора показано" if value else "окно аудитора скрыто")
+            log(tr("окно аудитора показано") if value else tr("окно аудитора скрыто"))
         self.acfg["window_visible"] = value
         self.sync_auditor_ui()
 
     def sync_auditor_ui(self):
         on = C.auditor_enabled(self.cfg)
         self.aud_switch.set_active(on)
-        self.aud_switch.set_label("● вкл" if on else "○ выкл")
-        self.aud_switch.set_tooltip_text("Аудитор включён — нажмите, чтобы выключить" if on
-                                         else "Аудитор выключен — нажмите, чтобы включить")
+        self.aud_switch.set_label(tr("● вкл") if on else tr("○ выкл"))
+        self.aud_switch.set_tooltip_text(tr("Аудитор включён — нажмите, чтобы выключить") if on
+                                         else tr("Аудитор выключен — нажмите, чтобы включить"))
         for b in self.aud_buttons:
             b.set_sensitive(on)
         if not on:
-            self.aud_status.set_text("выключен")
+            self.aud_status.set_text(tr("выключен"))
         shown = C.auditor_window_shown(self.cfg)
         hidden_by_btn = not self.acfg.get("window_visible", True)
         ctx = self.win_btn.get_style_context()
         (ctx.remove_class if hidden_by_btn or not on else ctx.add_class)("on")  # ярче — терминал на экране
-        self.win_btn.set_tooltip_text("Показать терминал аудитора (сам аудитор работает и без него)" if hidden_by_btn
-                                      else "Убрать терминал аудитора; сам аудитор продолжит работать")
+        self.win_btn.set_tooltip_text(tr("Показать терминал аудитора (сам аудитор работает и без него)") if hidden_by_btn
+                                      else tr("Убрать терминал аудитора; сам аудитор продолжит работать"))
         if shown != self.term_stack.get_visible():
             self.term_stack.set_visible(shown)
             if shown and self.paned_alloc >= 3 * self.pcfg["terminal_min_px"]:
@@ -1032,7 +979,7 @@ class Panel:
 
     def kill_auditor(self, pid):
         if self.auditor_alive and self.auditor_pid == pid:
-            log("аудитор не вышел по SIGTERM за 5 с — SIGKILL")
+            log(tr("аудитор не вышел по SIGTERM за 5 с — SIGKILL"))
             try:
                 os.kill(pid, signal.SIGKILL)
             except OSError:
@@ -1062,7 +1009,7 @@ class Panel:
         t.show()
         self.term_stack.set_visible_child_name("term")
         argv = A.argv(self.cfg)
-        log("старт аудитора:", " ".join(argv))
+        log(tr("старт аудитора:"), " ".join(argv))
         self.auditor_started = time.time()
         self.auditor_alive = True
         self.trust_seen_at = None
@@ -1102,7 +1049,7 @@ class Panel:
         if t is not self.term or not self.auditor_alive or self.trust_answered:
             return False
         if time.time() - self.auditor_started > 120:  # первый старт после обновления Claude Code бывает долгим
-            log("аудитор: диалог доверия за 120 с не распознан — отвечать не стал")
+            log(tr("аудитор: диалог доверия за 120 с не распознан — отвечать не стал"))
             return False
         txt = self.term_text(t)
         # пробелы не сравниваем: TUI ставит слова курсором, а не пробелами, и это может меняться между версиями
@@ -1114,7 +1061,7 @@ class Panel:
                 self.trust_seen_at = now
             elif now - self.trust_seen_at > 1.5:  # диалог первые мгновения игнорирует ввод
                 self.trust_answered = True
-                log("аудитор: подтверждаю доверие к домашней папке в своём терминале")
+                log(tr("аудитор: подтверждаю доверие к домашней папке в своём терминале"))
                 self.feed(b"\x1b[B")
                 GLib.timeout_add(500, lambda: (self.feed(b"\r"), False)[1])
                 return False
@@ -1133,23 +1080,23 @@ class Panel:
 
     def on_spawned(self, term, pid, error, *_):
         if error or pid is None or pid < 0:
-            log("аудитор не запустился:", error)
+            log(tr("аудитор не запустился:"), error)
             self.auditor_alive = False
             self.term_stack.set_visible_child_name("dead")
             return
         self.auditor_pid = pid
         self.collector.auditor_pids.add(pid)
-        log("аудитор pid", pid)
+        log(tr("аудитор pid"), pid)
 
     def on_auditor_exit(self, term, status):
-        log("аудитор завершился, код", status)
+        log(tr("аудитор завершился, код"), status)
         if term is not self.term:
             return  # прежний терминал, новый аудитор уже запущен
         self.auditor_alive = False
         self.auditor_pid = None
         if not self.stopping and C.auditor_enabled(self.cfg):
             self.term_stack.set_visible_child_name("dead")
-            self.aud_status.set_text("закрыт")
+            self.aud_status.set_text(tr("закрыт"))
 
     def on_user_typed(self, *_):
         if not getattr(self, "_feeding", False):
@@ -1176,14 +1123,7 @@ class Panel:
             return
         st = (a or {}).get("status") if a and a.get("pid") == self.auditor_pid else None
         tick_s = self.acfg["tick_min"] * 60
-        text = {"idle": "ждёт", "busy": "проверяет…", "waiting": "ждёт ответа в диалоге",
-                None: "запускается…"}.get(st, st)
-        extra = ""
-        if self.last_tick_at:
-            extra = f" · проверка {datetime.fromtimestamp(self.last_tick_at):%H:%M}"
-        if self.pending_events:
-            extra += f" · событий в очереди: {len(self.pending_events)}"
-        self.aud_status.set_text(text + extra)
+        self.aud_status.set_text(V.auditor_status(st, self.last_tick_at, len(self.pending_events)))
         if st != "idle" or now - self.sent_at < 15:
             return
         if now - self.last_typed < self.acfg["typing_guard_s"]:
@@ -1191,16 +1131,16 @@ class Panel:
         reason = None
         queued = J.queue_size() if self.jcfg.get("enabled", True) else 0
         if self.manual_tick:
-            reason = "ручная проверка"
+            reason = tr("ручная проверка")
         elif self.pending_events and now - (self.first_event_at or now) >= self.acfg["event_debounce_s"]:
-            reason = "события"
+            reason = tr("события")
         elif queued:
-            reason = "разбор оборвавшихся сессий"
+            reason = tr("разбор оборвавшихся сессий")
         elif self.unsynced_due:
-            reason = "сверка летописи с памятью"
+            reason = tr("сверка летописи с памятью")
         elif board["sessions"] and board["digest"] != self.last_digest and (
                 now - self.last_tick_at >= tick_s or not self.last_tick_at):
-            reason = "плановая проверка" if self.last_tick_at else "стартовая проверка"
+            reason = tr("плановая проверка") if self.last_tick_at else tr("стартовая проверка")
         if not reason:
             return
         since = self.last_tick_at or (now - 3600)
@@ -1254,7 +1194,7 @@ class Panel:
         return extra
 
     def send_to_auditor(self, msg):
-        log("тик аудитору:", msg[:200], "…" if len(msg) > 200 else "")
+        log(tr("тик аудитору:"), msg[:200], "…" if len(msg) > 200 else "")
         self.sent_at = time.time()
         self.feed(msg.encode("utf-8"))
         # Enter отдельно и с паузой — иначе TUI примет его за часть вставки
@@ -1315,7 +1255,7 @@ def main():
     try:
         fcntl.flock(lockf, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-        print("пульт уже запущен", file=sys.stderr)
+        print(tr("пульт уже запущен"), file=sys.stderr)
         return 0
     with open(C.PANEL_PID, "w") as f:
         f.write(str(os.getpid()))
@@ -1325,16 +1265,16 @@ def main():
             os.environ.pop(k, None)
     by_hook = os.environ.pop("CLAUDE_PANEL_BY_HOOK", "") == "1"
     GLib.set_prgname("claude-panel")
-    GLib.set_application_name("Пульт Claude")
+    GLib.set_application_name(tr("Пульт Claude"))
     Gtk.init(sys.argv)
     Panel(started_by_hook=by_hook)
-    log("пульт запущен, pid", os.getpid())
+    log(tr("пульт запущен, pid"), os.getpid())
     Gtk.main()
     try:
         os.unlink(C.PANEL_PID)
     except OSError:
         pass
-    log("пульт закрыт")
+    log(tr("пульт закрыт"))
     return 0
 
 

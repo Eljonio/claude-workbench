@@ -9,6 +9,10 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+from claude_panel import i18n  # noqa: E402
+
+i18n.set_lang("ru")  # проверки сверяют русские строки
 from claude_panel import theme as T  # noqa: E402
 
 PAL = ["#000000", "#AA0000", "#00AA00", "#AA5500", "#0000AA", "#AA00AA", "#00AAAA", "#AAAAAA",
@@ -122,7 +126,7 @@ class ReaderTest(Base):
         names = ("black", "red", "green", "yellow", "blue", "magenta", "cyan", "white")
         put(theme, "[colors.primary]\nbackground = '#1d1f21'\nforeground = '#c5c8c6'\n[colors.normal]\n"
             + "".join(f"{n} = '{c}'\n" for n, c in zip(names, PAL[:8])))
-        put(self.path(".config/alacritty/alacritty.toml"), f'[general]\nimport = ["{theme}"]\n'
+        put(self.path(".config/alacritty/alacritty.toml"), f"[general]\nimport = ['{theme}']\n"
             "[font]\nsize = 11.0\n[font.normal]\nfamily = 'Hack'\n[colors.primary]\nforeground = '0xffffff'\n")
         got = T.read_alacritty(self.home)
         self.assertEqual((got["bg"], got["fg"]), ("#1D1F21", "#FFFFFF"))

@@ -6,7 +6,8 @@
 #
 #   --owner  name written as "by" when a fact is confirmed from the web UI (prints the export line to add)
 #   --force  replace an existing ~/.claude/CLAUDE.md (backed up first) and existing skills of the same name
-#   --panel  also install the session panel with the auditor (Linux, X11, GNOME Terminal; needs GTK 3, VTE, libwnck)
+#   --panel  also install the session panel: `claude-panel tui` in any terminal (Python 3 only); on Linux with X11
+#            also the desktop window with the auditor (GNOME Terminal; needs GTK 3, VTE, libwnck)
 #
 # What it does:
 #   1. checks Node.js 20+ and git;
@@ -112,10 +113,12 @@ ln -sf "$KIT/vault-app/bin/vaultctl.js"      "$BIN_DIR/vaultctl"
 ln -sf "$KIT/vault-app/bin/vault-commit.js"  "$BIN_DIR/vault-commit"
 if [ "$PANEL" = 1 ]; then
   ln -sf "$KIT/panel/bin/claude-panel" "$BIN_DIR/claude-panel"
-  if python3 -c "import gi; gi.require_version('Gtk', '3.0'); gi.require_version('Vte', '2.91'); gi.require_version('Wnck', '3.0')" 2>/dev/null; then
-    ok "panel: claude-panel (starts with the first Claude Code session; dock icon: claude-panel install-dock)"
+  if [ "$(uname -s)" != "Linux" ] || [ "${XDG_SESSION_TYPE:-x11}" = "wayland" ]; then
+    ok "panel: claude-panel tui (the panel in your terminal; the desktop window needs Linux with X11)"
+  elif python3 -c "import gi; gi.require_version('Gtk', '3.0'); gi.require_version('Vte', '2.91'); gi.require_version('Wnck', '3.0')" 2>/dev/null; then
+    ok "panel: claude-panel (starts with the first Claude Code session; dock icon: claude-panel install-dock; in a terminal: claude-panel tui)"
   else
-    warn "panel linked, but GTK/VTE/libwnck for Python are missing: sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 gir1.2-wnck-3.0"
+    warn "panel linked; claude-panel tui works now, the desktop window needs GTK/VTE/libwnck for Python: sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 gir1.2-wnck-3.0"
   fi
 fi
 ok "commands linked into $BIN_DIR"
