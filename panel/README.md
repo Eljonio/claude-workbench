@@ -35,7 +35,7 @@ With five or more terminals running Claude Code, each with its own subagents, it
 A GTK3 window docked to the right edge of the screen. It stays on top, appears on all workspaces and is hidden from
 the taskbar. It looks like a terminal: one monospace font, sessions as lines of text, no cards. Three colours only:
 text (brighter or dimmer), orange for what is waiting for you, red for real trouble (a failed subagent, a high-level
-remark). Colours and font are `panel.bg / fg / accent / danger / font_mono` in the config.
+remark). Colours and font come from your own system, see [Look from the system](#look-from-the-system).
 
 - **Header**: a count such as "1 busy · 3 waiting for you", and three buttons: pin, collapse into a strip, hide.
 - **Sessions**: chat title, status (`busy`, `idle`, `waiting` with the reason — a permission prompt, a question, a
@@ -61,6 +61,28 @@ remark). Colours and font are `panel.bg / fg / accent / danger / font_mono` in t
 - **Dock icon** (`claude-panel install-dock`, GNOME): adds a "Claude panel" launcher to the favourites. A click runs
   `claude-panel up` — the panel is on screen and expanded whatever state it was in. Right click: hide, check now,
   restart the auditor, pin or unpin. Added because a hidden panel is easy to lose if you forget the shortcut.
+
+## Look from the system
+
+Nothing about colours or fonts is hard-coded: on start the panel builds its look from the system of whoever installed it
+(`claude_panel/theme.py`) and repaints itself when that changes. The first source that answers wins:
+
+1. **Your own values in the config**: `panel.bg / fg / accent / danger / font_family / font_size`. Anything set there
+   always wins; `"theme": "manual"` skips the system entirely.
+2. **The terminal you open Claude Code in** (the SessionStart hook remembers it): background, text, the 16 ANSI colours and
+   the font from GNOME Terminal, kitty (with `include`), Alacritty (with `import`), Konsole, Ghostty (theme by light or
+   dark), Windows Terminal, iTerm2 and Terminal.app. A terminal with no colours in its config gives its built-in defaults.
+3. **The OS theme**: how the GTK theme paints a terminal window (Ubuntu's Yaru gives aubergine `#300A24`), light or dark,
+   and the system monospace font (GNOME, KDE, macOS, Windows).
+4. Fallbacks: a neutral dark or light background and the Tango palette.
+
+The two signal colours are the panel's own: amber for "waiting for you" and red for trouble. They are fitted to the
+background with a check: contrast of at least 3:1, and far enough apart in hue to tell one from the other (where amber is
+unreadable, the terminal's yellow is used; red is the candidate furthest from the amber). The font size is 10 pt, not the
+terminal's own size: the panel is a dense side column. `claude-panel theme` prints what came from where.
+
+Tested on sample configs of all eight terminals (`tests/test_theme.py`); on a live system only on Ubuntu 24.04 with
+GNOME Terminal. The panel window itself still runs only on Linux with X11, see [Limitations](#limitations).
 
 ## How it works
 
@@ -154,6 +176,7 @@ claude-panel auditor on|off|status           # same as the switch in the panel
 claude-panel auditor show|hide               # show or hide the auditor terminal; the auditor keeps working
 claude-panel restart-auditor | tick          # restart the auditor / send it a check now
 claude-panel board                           # text summary without the GUI
+claude-panel theme                           # where the look came from: terminal, OS theme or config.json
 claude-panel journal-reap                    # find sessions that died without SessionEnd
 claude-panel journal-backfill [YYYY-MM-DD]   # one-off: add past sessions to the journal
 claude-panel journal-purge-bots [--archive] [--dry]
@@ -169,7 +192,8 @@ The session overview, the hook and the session journal keep working; dropped ses
 
 ```json
 {"panel":   {"width": 480, "refresh_s": 1.5, "autoclose_grace_s": 60, "show_on_session_start": true,
-             "font_mono": "Ubuntu Sans Mono 10"},
+             "theme": "auto", "bg": "", "fg": "", "accent": "", "danger": "",
+             "font_family": "", "font_size": 0},
  "board":   {"agents_recent_h": 2, "repo_window_min": 20, "unaccepted_min": 10, "conflict_ignore": []},
  "auditor": {"enabled": true, "window_visible": true, "model": null, "effort": null, "tick_min": 15,
              "event_debounce_s": 20, "cwd": "~", "risky_extra": []},
@@ -190,7 +214,8 @@ The journal files are capped at 40 KB each; older lines move to monthly archive 
 
 ## Limitations
 
-- Linux with X11 and GNOME Terminal only.
+- The panel window runs on Linux with X11 and GNOME Terminal only. The look is already read from other terminals and
+  from macOS and Windows settings (see "Look from the system"), but there is no window for those systems yet.
 - Jumping to a window works by title: Claude Code sets the terminal title to `✳ <chat title>`, and GNOME Terminal
   doesn't expose which window a tab belongs to. A session in an inactive tab can't be found.
 - It reads Claude Code's internal, undocumented files (`~/.claude/sessions`, transcript JSONL). A Claude Code update

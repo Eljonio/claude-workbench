@@ -15,6 +15,7 @@
   claude-panel auditor on|off|status   включить / выключить аудитора (флаг auditor.enabled в конфиге; то же — выключатель в пульте)
   claude-panel auditor show|hide       показать / скрыть окно аудитора (auditor.window_visible); аудитор при этом работает
   claude-panel board            сводка сессий текстом (без пульта)
+  claude-panel theme            откуда взят вид пульта: терминал, тема ОС или config.json
   claude-panel hook-start       хук SessionStart  (JSON на stdin; в stdout ничего): пульт + маркер сессии
   claude-panel hook-stop        хук SessionEnd: строка «закрыта» в журнал сессий
   claude-panel hook-prompt      хук UserPromptSubmit: сводка о других сессиях + свежие факты летописи в stdout
@@ -201,6 +202,11 @@ def main():
                 bot = J.is_bot_session(J.session_record(cpid), env=os.environ, cwd=data.get("cwd"))
                 pid, shown = panel_pid(), ""
                 if not bot:
+                    try:  # в каком терминале открыта сессия — оттуда пульт возьмёт цвета и шрифт
+                        from claude_panel import theme as T
+                        T.remember_terminal(os.environ, C.TERMINAL_FILE)
+                    except Exception:
+                        pass
                     if wants_panel_shown(data, C.load_config(), cpid) and C.load_state().get("hidden"):
                         shown = " пульт возвращён на экран"
                         if pid:
@@ -324,6 +330,9 @@ def main():
         else:
             print("claude-panel auditor on|off|status|show|hide")
             sys.exit(1)
+    elif cmd == "theme":
+        from claude_panel import theme as T
+        print(T.describe(T.resolve(C.load_config()["panel"], terminal=T.remembered_terminal(C.TERMINAL_FILE))))
     elif cmd == "status":
         pid = panel_pid()
         print(f"пульт: {'работает, pid ' + str(pid) if pid else 'не запущен'}"

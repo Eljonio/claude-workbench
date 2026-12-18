@@ -37,7 +37,8 @@ class Base(unittest.TestCase):
         os.makedirs(run)
         for name, value in (("RUN_DIR", run), ("PANEL_LOG", os.path.join(run, "panel.log")),
                             ("CONFIG_DIR", conf), ("CONFIG_FILE", os.path.join(conf, "config.json")),
-                            ("STATE_FILE", os.path.join(conf, "state.json"))):
+                            ("STATE_FILE", os.path.join(conf, "state.json")),
+                            ("TERMINAL_FILE", os.path.join(conf, "terminal.json"))):
             p = mock.patch.object(C, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -162,6 +163,19 @@ class Cli(Base):
         self.start.assert_not_called()
         self.kill.assert_not_called()
         self.assertTrue(C.load_state()["hidden"])
+
+    def test_hook_remembers_terminal_of_new_session(self):
+        """Хук запоминает, в каком терминале открыли Claude Code: пульт возьмёт цвета и шрифт оттуда."""
+        from claude_panel import theme as T
+        with mock.patch.dict(os.environ, {"KITTY_WINDOW_ID": "1"}):
+            self.hook_start()
+        self.assertEqual(T.remembered_terminal(C.TERMINAL_FILE), "kitty")
+
+    def test_script_session_does_not_change_remembered_terminal(self):
+        from claude_panel import theme as T
+        with mock.patch.dict(os.environ, {"KITTY_WINDOW_ID": "1"}):
+            self.hook_start(entrypoint="sdk-cli")
+        self.assertIsNone(T.remembered_terminal(C.TERMINAL_FILE))
 
     def test_up_starts_hidden_collapsed_panel(self):
         """Значок в панели слева: пульт не запущен, убран и свёрнут → флаги сняты, пульт поднят."""

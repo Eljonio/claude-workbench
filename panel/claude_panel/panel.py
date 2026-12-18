@@ -21,7 +21,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("Vte", "2.91")
-from gi.repository import Gdk, GLib, Gtk, Pango, Vte  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte  # noqa: E402
 
 try:  # под X11 окно отдаёт свой id — нужен, чтобы «закрепить» пульт (см. apply_strut)
     gi.require_version("GdkX11", "3.0")
@@ -32,6 +32,7 @@ except (ImportError, ValueError):
 from . import auditor as A  # noqa: E402
 from . import config as C  # noqa: E402
 from . import journal as J  # noqa: E402
+from . import theme as T  # noqa: E402
 from .collector import (AGENT_WORDS, Collector, cut, diff_events, fmt_dur, is_human_session,  # noqa: E402
                         short_path, status_word, write_board)
 
@@ -39,7 +40,8 @@ AUDIT_SEEN = os.path.join(C.RUN_DIR, "audit-seen.json")  # ключ замеча
 
 # Вид — «как терминал»: фон и шрифт его терминалов Ubuntu, строки текстом, без карточек.
 # Цветов три: текст (ярче / тусклее), оранжевый — только там, где ждут пользователя, красный — только беда.
-# Сами цвета и шрифт — в конфиге (panel.bg / fg / accent / danger / font_mono), здесь — только раскладка.
+# Сами цвета и шрифт собираются из системы человека (theme.py: его терминал и тема ОС; вписанное в config.json
+# побеждает), здесь — только раскладка.
 CSS = """
 window.cp, .cp-main, .cp-strip { background-color: @cp_bg; color: @cp_fg; }
 .cp-main, .cp-strip { border-left: 1px solid alpha(@cp_fg, 0.22); }
@@ -68,10 +70,6 @@ window.cp, .cp-main, .cp-strip { background-color: @cp_bg; color: @cp_fg; }
 .cp vte-terminal { padding: 6px 8px; }
 """
 
-# палитра терминала аудитора — Tango, как у обычных терминалов Ubuntu; фон и текст — те же, что у пульта
-VTE_PALETTE = ["#2E3436", "#CC0000", "#4E9A06", "#C4A000", "#3465A4", "#75507B", "#06989A", "#D3D7CF",
-               "#555753", "#EF2929", "#8AE234", "#FCE94F", "#729FCF", "#AD7FA8", "#34E2E2", "#EEEEEC"]
-
 # значок и вид строки по состоянию сессии: цвет получает только то, что ждёт пользователя
 MARKS = {"busy": ("●", ""), "shell": ("●", ""), "idle": ("●", "attn"), "waiting": ("▲", "attn"), "dead": ("○", "dimmer")}
 STATUS_CLS = {"busy": "dim", "shell": "dim", "idle": "attn", "waiting": "attn-strong", "dead": "dimmer"}
@@ -80,12 +78,11 @@ AGENT_CLS = {"running": ("", "dim"), "stale": ("attn", "attn"), "blocked": ("att
 LEVEL_CLS = {"high": ("!", "bad"), "warn": ("!", "attn"), "info": ("·", "dim")}
 
 
-def build_css(pcfg):
-    """Цвета и шрифт из конфига + раскладка. Шрифт один на весь пульт — тот же, что в терминале аудитора."""
-    fd = Pango.FontDescription.from_string(pcfg["font_mono"])
-    colors = "".join(f"@define-color cp_{k} {pcfg[k]};\n" for k in ("bg", "fg", "accent", "danger"))
-    size = fd.get_size() / Pango.SCALE or 10
-    return f'{colors}.cp, .cp * {{ font-family: "{fd.get_family()}"; font-size: {size:g}pt; }}\n{CSS}'
+def build_css(theme):
+    """Цвета и шрифт вида (theme.resolve) + раскладка. Шрифт один на весь пульт — тот же, что в терминале аудитора."""
+    colors = "".join(f"@define-color cp_{k} {theme[k]};\n" for k in ("bg", "fg", "accent", "danger"))
+    family = theme["font_family"].replace('"', "")
+    return f'{colors}.cp, .cp * {{ font-family: "{family}"; font-size: {theme["font_size"]:g}pt; }}\n{CSS}'
 
 
 # Столько знаков в строке GTK закладывает, когда считает высоту текста с переносом (блок замечаний): меньше, чем
@@ -180,6 +177,8 @@ class Panel:
     def __init__(self, started_by_hook=False):
         self.cfg = C.load_config()
         self.pcfg = self.cfg["panel"]
+        self.theme = self.load_theme()
+        self.retheme_src = 0
         self.acfg = self.cfg["auditor"]
         self.state = C.load_state()
         self.collapsed = bool(self.state.get("collapsed"))
@@ -220,6 +219,7 @@ class Panel:
         self.last_reap = 0
         self.live_marked = {}         # sid → (pid, procStart): маркер уже стоит
         self.build_ui()
+        self.watch_theme()
         self.thread = threading.Thread(target=self.collect_loop, daemon=True)
         self.thread.start()
         for sig, fn in ((signal.SIGTERM, self.quit), (signal.SIGINT, self.quit), (signal.SIGHUP, self.expand_cb),
@@ -231,9 +231,9 @@ class Panel:
     # ================================================================ UI
     def build_ui(self):
         global WRAP_CHARS
-        WRAP_CHARS = max(24, (self.pcfg["width"] - 60) // 7)
-        prov = Gtk.CssProvider()
-        prov.load_from_data(build_css(self.pcfg).encode())
+        WRAP_CHARS = max(24, int((self.pcfg["width"] - 60) / (0.7 * self.theme["font_size"])))
+        prov = self.css_prov = Gtk.CssProvider()
+        prov.load_from_data(build_css(self.theme).encode())
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 10)
         w = self.win = Gtk.Window(title="Пульт Claude")
@@ -506,6 +506,80 @@ class Panel:
             if self.board:
                 self.render(self.board)
 
+    # ================================================================ вид из системы
+    def load_theme(self):
+        return T.resolve(self.pcfg, terminal=T.remembered_terminal(C.TERMINAL_FILE))
+
+    def apply_term_theme(self, t):
+        """Терминал аудитора — тем же шрифтом и цветами, что пульт; 16 цветов — палитра терминала человека."""
+        th = self.theme
+        fd = Pango.FontDescription()
+        fd.set_family(th["font_family"])
+        fd.set_size(int(th["font_size"] * Pango.SCALE))
+        t.set_font(fd)
+        t.set_colors(rgba(th["fg"]), rgba(th["bg"]), [rgba(c) for c in th["palette"]])
+
+    def watch_theme(self):
+        """Следить за тем, из чего собран вид: тема ОС, профиль терминала, файлы его настроек — и перекрашиваться."""
+        log("вид:", T.describe(self.theme).replace("\n", " | "))
+        st = Gtk.Settings.get_default()
+        for prop in ("gtk-theme-name", "gtk-application-prefer-dark-theme"):
+            st.connect("notify::" + prop, self.theme_changed)
+        self.theme_gs = []  # ссылки держим: без них подписка умирает
+        try:
+            src = Gio.SettingsSchemaSource.get_default()
+            if src and src.lookup("org.gnome.desktop.interface", True):
+                self.theme_gs.append(Gio.Settings.new("org.gnome.desktop.interface"))
+            if src and src.lookup("org.gnome.Terminal.ProfilesList", True):
+                pl = Gio.Settings.new("org.gnome.Terminal.ProfilesList")
+                self.theme_gs += [pl, Gio.Settings.new_with_path(
+                    "org.gnome.Terminal.Legacy.Profile",
+                    f"/org/gnome/terminal/legacy/profiles:/:{pl.get_string('default')}/")]
+            watched = {"color-scheme", "gtk-theme", "monospace-font-name", "default", "use-theme-colors",
+                       "background-color", "foreground-color", "palette", "use-system-font", "font"}
+            for gs in self.theme_gs:
+                gs.connect("changed", self.theme_changed)
+                for key in watched & set(gs.props.settings_schema.list_keys()):
+                    gs.get_value(key)  # GSettings шлёт «changed» только по ключам, которые хоть раз читали
+        except Exception:
+            log("watch_theme:", traceback.format_exc())
+        self.theme_files_sig = self.theme_files()
+        GLib.timeout_add_seconds(3, self.poll_theme_files)
+
+    def theme_files(self):
+        sig = []
+        for p in [C.TERMINAL_FILE] + list(self.theme.get("files") or []):
+            try:
+                sig.append((p, os.stat(p).st_mtime_ns))
+            except OSError:
+                sig.append((p, 0))
+        return sig
+
+    def poll_theme_files(self):
+        if self.stopping:
+            return False
+        if self.theme_files() != self.theme_files_sig:
+            self.theme_changed()
+        return True
+
+    def theme_changed(self, *_a):
+        if not self.retheme_src:  # смена темы приходит пачкой сигналов — пересобираем вид один раз
+            self.retheme_src = GLib.timeout_add(400, self.retheme)
+
+    def retheme(self):
+        self.retheme_src = 0
+        old, self.theme = self.theme, self.load_theme()
+        self.theme_files_sig = self.theme_files()
+        if any(old[k] != self.theme[k] for k in T.LOOK_KEYS):
+            self.css_prov.load_from_data(build_css(self.theme).encode())
+            if getattr(self, "term", None) is not None:
+                self.apply_term_theme(self.term)
+            self.view_sig = self.strip_sig = None
+            if self.board:
+                self.render(self.board)
+            log("вид сменился:", T.describe(self.theme).replace("\n", " | "))
+        return False
+
     def show_toast(self, text, sec=6):
         self.toast.set_text(text)
         self.toast.show()
@@ -529,7 +603,7 @@ class Panel:
         if busy:
             parts.append(f"{busy} {plural(busy, 'работает', 'работают', 'работают')}")
         if waiting:  # единственное цветное место шапки: сколько сессий ждут пользователя
-            parts.append(f'<span foreground="{self.pcfg["accent"]}">{waiting} '
+            parts.append(f'<span foreground="{self.theme["accent"]}">{waiting} '
                          f'{plural(waiting, "ждёт", "ждут", "ждут")} тебя</span>')
         if nwarn:
             parts.append(f"⚠ {nwarn}")
@@ -976,8 +1050,7 @@ class Panel:
         except OSError as e:
             log("auditor files:", e)
         t = self.term = Vte.Terminal()
-        t.set_font(Pango.FontDescription.from_string(self.pcfg["font_mono"]))
-        t.set_colors(rgba(self.pcfg["fg"]), rgba(self.pcfg["bg"]), [rgba(c) for c in VTE_PALETTE])
+        self.apply_term_theme(t)
         t.set_cursor_blink_mode(Vte.CursorBlinkMode.OFF)
         t.set_scrollback_lines(5000)
         t.set_size(60, 8)  # иначе Vte просит 80×24 и не даёт опустить разделитель
