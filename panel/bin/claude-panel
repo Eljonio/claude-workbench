@@ -102,7 +102,7 @@ def _log(msg):
     from datetime import datetime
     try:
         C.ensure_run_dir()
-        with open(C.PANEL_LOG, "a") as f:
+        with open(C.PANEL_LOG, "a", encoding="utf-8") as f:
             f.write(f"{datetime.now():%F %T} {msg}\n")
     except OSError:
         pass
@@ -123,7 +123,7 @@ def start_panel(by_hook=False):
         env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
         if by_hook:
             env["CLAUDE_PANEL_BY_HOOK"] = "1"
-        with open(C.PANEL_LOG, "a") as log:
+        with open(C.PANEL_LOG, "a", encoding="utf-8") as log:
             subprocess.Popen([sys.executable, "-m", "claude_panel.panel"], cwd=APP_DIR, env=env,
                              stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                              start_new_session=True, close_fds=True)
@@ -213,6 +213,12 @@ def signal_panel(sig):
 
 def main():
     import signal
+    if sys.platform == "win32":  # консоль Windows по умолчанию не в UTF-8 — русский текст и значки ломали бы вывод
+        for stream in (sys.stdout, sys.stderr):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (AttributeError, ValueError):
+                pass
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
     if cmd == "hook-prompt":
         _hook_prompt()
@@ -385,14 +391,16 @@ def main():
               + (tr(" · окно скрыто (показать: claude-panel show)") if C.load_state().get("hidden") else ""))
         try:
             import json
-            b = json.load(open(C.BOARD_JSON))
+            with open(C.BOARD_JSON, encoding="utf-8") as f:
+                b = json.load(f)
             a = b.get("auditor")
             if not C.auditor_enabled(C.load_config()):
                 print(tr("аудитор: выключен"))
             else:
                 print(tr("аудитор: {a}",
                          a=('pid ' + str(a['pid']) + ', ' + str(a['status'])) if a else tr('не найден')))
-            print(open(C.BOARD_TXT).read().rstrip())
+            with open(C.BOARD_TXT, encoding="utf-8") as f:
+                print(f.read().rstrip())
         except (OSError, ValueError):
             pass
         print(tr("конфиг: {a}\nлог: {b}\nданные: {c}", a=C.CONFIG_FILE, b=C.PANEL_LOG, c=C.RUN_DIR))

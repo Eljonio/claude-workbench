@@ -22,6 +22,9 @@ from claude_panel import i18n  # noqa: E402
 
 i18n.set_lang("ru")  # проверки сверяют русские строки
 
+# команды работающему окну идут сигналами Unix; окна пульта на Windows не бывает
+WINDOW_ONLY = unittest.skipIf(sys.platform == "win32", "окно пульта бывает только на Linux")
+
 from claude_panel import config as C  # noqa: E402
 from claude_panel import journal as J  # noqa: E402
 
@@ -94,6 +97,7 @@ class Cli(Base):
         self.run_cli("toggle-hidden")
         self.assertFalse(C.load_state()["hidden"])
 
+    @WINDOW_ONLY
     def test_running_panel_gets_command(self):
         self.pid = 4242
         C.save_state({"hidden": True})
@@ -120,6 +124,7 @@ class Cli(Base):
         self.start.assert_called_once()
         self.kill.assert_not_called()
 
+    @WINDOW_ONLY
     def test_new_terminal_shows_hidden_panel_running(self):
         """Пульт работает, но убран с экрана: новый терминал шлёт ему «show»."""
         self.pid = 4242
@@ -188,6 +193,7 @@ class Cli(Base):
         self.assertEqual(C.load_state(), {"hidden": False, "collapsed": False, "term_h": 200})
         self.start.assert_called_once()
 
+    @WINDOW_ONLY
     def test_up_running_panel_gets_command(self):
         self.pid = 4242
         C.save_state({"hidden": True, "collapsed": True})
@@ -202,6 +208,7 @@ class Cli(Base):
         self.run_cli("unpin")
         self.assertFalse(C.load_state()["pinned"])
 
+    @WINDOW_ONLY
     def test_pin_running_panel_gets_command(self):
         self.pid = 4242
         self.run_cli("pin")

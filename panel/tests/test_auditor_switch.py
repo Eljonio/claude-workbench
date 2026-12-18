@@ -82,11 +82,11 @@ class Config(Base):
         self.assertTrue(C.auditor_enabled(C.load_config()))
 
     def test_broken_config_is_not_overwritten(self):
-        with open(C.CONFIG_FILE, "w") as f:
+        with open(C.CONFIG_FILE, "w", encoding="utf-8") as f:
             f.write("{не json")
         with self.assertRaises(ValueError):
             C.set_option("auditor", "enabled", False)
-        with open(C.CONFIG_FILE) as f:
+        with open(C.CONFIG_FILE, encoding="utf-8") as f:
             self.assertEqual(f.read(), "{не json")
 
 
