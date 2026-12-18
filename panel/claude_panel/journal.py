@@ -11,7 +11,6 @@ journal_auto.md — летопись фактов, меняющих состоя
     без повторов. «[ ]» — ещё не перенесено в стол агента / project_open_tasks; основная сессия переносит и ставит «[x]».
 Оба файла ≤ max_kb: старые строки уезжают в архив по месяцам (~/claude-vault/.archive/journals/).
 """
-import fcntl
 import glob
 import hashlib
 import json
@@ -23,6 +22,9 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 from . import config as C
+from . import i18n
+from . import osdep
+from .i18n import tr
 from .tail import iso_to_ts, mask_secrets
 
 # ------------------------------------------------------------------ секреты
@@ -194,8 +196,8 @@ def scan_transcript(path, tail_kb=512, keep_msgs=0):
                         ask_ids.add(x["id"])
                     if keep_msgs and x.get("name") in ("Agent", "Task"):
                         inp = x.get("input") or {}
-                        msgs.append((ts, "Claude", f"[запустил агента {inp.get('subagent_type', '')}: "
-                                                   f"{inp.get('description', '')}]"))
+                        msgs.append((ts, "Claude", tr("[запустил агента {a}: {b}]",
+                                                      a=inp.get('subagent_type', ''), b=inp.get('description', ''))))
     info["ask_pending"] = bool(ask_ids)
     if keep_msgs:
         info["msgs"] = msgs[-keep_msgs:]
@@ -239,16 +241,16 @@ def open_flags(info):
     h_ts = (human or (None, ""))[0] or 0
     r_ts = (reply or (None, ""))[0] or 0
     if info.get("ask_pending"):
-        flags.append("вопрос ассистента без ответа (AskUserQuestion)")
+        flags.append(tr("вопрос ассистента без ответа (AskUserQuestion)"))
     elif human and h_ts > r_ts:
         if tool_ts and tool_ts > h_ts:
-            flags.append("работа по запросу пользователя прервана, ответа не было")
+            flags.append(tr("работа по запросу пользователя прервана, ответа не было"))
         else:
-            flags.append("запрос пользователя без ответа")
+            flags.append(tr("запрос пользователя без ответа"))
     elif reply and is_question(reply[1]):
-        flags.append("вопрос ассистента без ответа")
+        flags.append(tr("вопрос ассистента без ответа"))
     elif tool_ts and r_ts and tool_ts > r_ts + 1:
-        flags.append("прервана на ходу")
+        flags.append(tr("прервана на ходу"))
     return flags
 
 
@@ -346,9 +348,7 @@ def title_of(info, rec=None):
 # ------------------------------------------------------------------ файлы журнала
 @contextmanager
 def _locked(name):
-    os.makedirs(C.STATE_DIR, exist_ok=True)
-    with open(os.path.join(C.STATE_DIR, name), "w") as lk:
-        fcntl.flock(lk, fcntl.LOCK_EX)
+    with osdep.locked(os.path.join(C.STATE_DIR, name)):
         yield
 
 
@@ -389,6 +389,52 @@ metadata:
 <!-- строки ниже пишет пульт -->
 """
 
+SESSIONS_HEAD_EN = """---
+name: journal_sessions
+description: "Claude session journal — one line per session: when it ended, closed or interrupted, the topic, the user's last request, what was left open. Written by the panel itself (SessionEnd hook + search for interrupted sessions), no AI"
+metadata:
+  type: project
+---
+
+# Claude session journal
+
+Written by the panel itself — do not edit by hand. One line per session, newest at the bottom; when a session is
+reopened and closed again, its line moves down. Above {max_kb} KB the oldest lines move to the journal archive folder
+(`journal_sessions-YYYY-MM.md`).
+**closed** — the user quit (SessionEnd); **interrupted** — the process died without SessionEnd (reboot, kill, window
+closed); the auditor reviews such sessions and writes what was left open to [[journal_auto]]; ⏳ — what was left open.
+To get a session back: `claude --resume <id>` in the same folder (the folder is shown unless it is `~`).
+
+<!-- lines below are written by the panel -->
+"""
+
+AUTO_HEAD_EN = """---
+name: journal_auto
+description: "Log of facts that change the state of things (shipped, submitted, paid, the user's decision, an agent delivered, the user did it by hand). The panel's auditor extracts the facts, the panel appends them; [ ] — not yet moved to the task list"
+metadata:
+  type: project
+---
+
+# Fact log (auto)
+
+The panel's auditor extracts facts from the messages of all sessions and from interrupted sessions
+([[journal_sessions]]); the panel appends them here — only at the end, dated, without secrets or repeats.
+This is a safety net, not memory: the main session moves a fact into its task list or notes and ticks `[x]`.
+`[ ]` for longer than {unsynced} min — the auditor checks it against the notes and raises a remark. Above {max_kb} KB
+the oldest lines move to the journal archive folder (`journal_auto-YYYY-MM.md`).
+Format: `- [ ] YYYY-MM-DD HH:MM · <session> «topic» · <kind> · <fact> · #id`
+
+<!-- lines below are written by the panel -->
+"""
+
+# шапку новой заметки пишем на языке интерфейса; уже существующую заметку узнаём по любой из двух меток
+MARKERS = ("<!-- строки ниже пишет пульт -->", "<!-- lines below are written by the panel -->")
+
+
+def _head(ru, en):
+    return en if i18n.lang() == "en" else ru
+
+
 _LINE_DATE = re.compile(r"^- (?:\[[ x]\] )?(\d{4}-\d\d-\d\d) ")
 
 
@@ -402,9 +448,9 @@ def _read(path):
 
 def _split(text, head):
     """(шапка, строки записей). Шапка — всё до маркера; нет маркера — шапку берём свою."""
-    marker = "<!-- строки ниже пишет пульт -->"
     if text is None:
         return head, []
+    marker = next((m for m in MARKERS if m in text), MARKERS[0])
     i = text.find(marker)
     if i < 0:
         return head, [x for x in text.splitlines() if x.startswith("- ")]
@@ -442,7 +488,8 @@ def _archive(cfg, name, lines):
         new = not os.path.exists(p)
         with open(p, "a", encoding="utf-8") as f:
             if new:
-                f.write(f"# {name} — архив {month}\n\nСтроки, уехавшие из ~/claude-vault/project/{name}.md по размеру.\n\n")
+                f.write(tr("# {name} — архив {month}\n\nСтроки, уехавшие из ~/claude-vault/project/{name}.md по "
+                           "размеру.\n\n", name=name, month=month))
             f.write("\n".join(lns) + "\n")
 
 
@@ -462,7 +509,7 @@ def session_line(cfg, sid, info, status, when, rec=None, agents=None, flags=None
     for fl in (flags if flags is not None else open_flags(info)):
         parts.append(f"⏳ {fl}")
     if agents:
-        parts.append(f"⏳ агенты не сдали отчёт: {', '.join(agents[:4])}" + (f" +{len(agents) - 4}" if len(agents) > 4 else ""))
+        parts.append(tr("⏳ агенты не сдали отчёт: {a}", a=', '.join(agents[:4])) + (f" +{len(agents) - 4}" if len(agents) > 4 else ""))
     prompt = info.get("last_prompt") or (info.get("human") or (None, ""))[1]
     if prompt:
         parts.append("» " + one_line(scrub(prompt), pc))
@@ -473,7 +520,7 @@ def write_session(cfg, sid, line):
     """Строка на сессию: старая строка этой сессии убирается, новая — внизу."""
     path = C.jpath(cfg, "sessions")
     with _locked("journal.lock"):
-        head, lines = _split(_read(path), SESSIONS_HEAD.replace("{max_kb}", str(cfg["journal"]["max_kb"])))
+        head, lines = _split(_read(path), _head(SESSIONS_HEAD, SESSIONS_HEAD_EN).replace("{max_kb}", str(cfg["journal"]["max_kb"])))
         lines = [x for x in lines if f"`{sid}`" not in x]
         lines.append(line)
         lines.sort(key=lambda x: x[2:18] if _LINE_DATE.match(x) else "")  # по времени конца, новые внизу
@@ -486,12 +533,7 @@ def journal_has(cfg, sid):
 
 # ------------------------------------------------------------------ процессы и маркеры
 def proc_start(pid):
-    try:
-        with open(f"/proc/{pid}/stat", "rb") as f:
-            raw = f.read().decode(errors="replace")
-        return raw[raw.rfind(")") + 2:].split()[19]
-    except (OSError, IndexError):
-        return None
+    return osdep.proc_start(pid)
 
 
 def claude_pid():
@@ -503,13 +545,8 @@ def claude_pid():
     for _ in range(6):
         if os.path.exists(os.path.join(C.SESSIONS_DIR, f"{pid}.json")):
             return pid
-        try:
-            with open(f"/proc/{pid}/stat", "rb") as f:
-                raw = f.read().decode(errors="replace")
-            pid = int(raw[raw.rfind(")") + 2:].split()[1])
-        except (OSError, ValueError, IndexError):
-            return None
-        if pid <= 1:
+        pid = osdep.proc_ppid(pid)
+        if not pid or pid <= 1:
             return None
     return None
 
@@ -530,12 +567,7 @@ def is_interactive(pid, rec):
         return rec["kind"] == "interactive"
     if rec.get("entrypoint"):
         return rec["entrypoint"] == "cli"
-    try:
-        with open(f"/proc/{pid}/cmdline", "rb") as f:
-            args = f.read().split(b"\0")
-        return not any(a in (b"-p", b"--print") for a in args)
-    except OSError:
-        return True
+    return not any(a in ("-p", "--print") for a in osdep.proc_cmdline(pid))
 
 
 # Люди: терминал («cli»), VS Code, приложение Claude. Всё прочее — скрипты: sdk-cli (`claude -p`), sdk-ts / sdk-py
@@ -647,8 +679,9 @@ def enqueue_review(sid, title, transcript, ended, reason):
                                "reason": reason, "queued": time.time()}, ensure_ascii=False))
 
 
-def record_orphan(cfg, m, reason="процесс умер без SessionEnd"):
+def record_orphan(cfg, m, reason=None):
     """Маркер есть, процесса нет → «оборвалась» в журнал + в очередь разбора аудитору."""
+    reason = reason or tr("процесс умер без SessionEnd")
     sid = m["sid"]
     tp = find_transcript(sid, m.get("cwd"), m.get("transcript"))
     info = scan_transcript(tp, cfg["journal"]["tail_kb"]) if tp else None
@@ -661,7 +694,7 @@ def record_orphan(cfg, m, reason="процесс умер без SessionEnd"):
     rec = {"cwd": m.get("cwd"), "name": m.get("title") or "", "nameSource": "user" if m.get("title") else None}
     when = info.get("last_ts") or os.path.getmtime(tp)
     agents = running_agents(tp, info.get("last_ts"))
-    line = session_line(cfg, sid, info, "оборвалась", when, rec, agents)
+    line = session_line(cfg, sid, info, tr("оборвалась"), when, rec, agents)
     write_session(cfg, sid, line)
     enqueue_review(sid, title_of(info, rec), tp, when, reason)
     unmark(sid)
@@ -716,7 +749,7 @@ def on_session_start(data):
         return
     old = read_marker(sid)
     if old and old.get("pid") != pid and not marker_alive(old):
-        record_orphan(cfg, old, "возобновлена после обрыва")
+        record_orphan(cfg, old, tr("возобновлена после обрыва"))
     reap(cfg, skip_sids={sid})  # заодно — другие оборвавшиеся (после перезагрузки пульт мог ещё не подняться)
     mark_live(sid, pid, proc_start(pid) if pid else None, data.get("cwd") or rec.get("cwd"),
               data.get("transcript_path"), rec.get("name") if rec.get("nameSource") in ("user", "peer") else "")
@@ -752,8 +785,8 @@ def on_session_end(data):
         return
     reason = data.get("reason") or ""
     normal = reason in NORMAL_END
-    status = ("закрыта" + {"clear": " (/clear)", "logout": " (logout)", "resume": " (/resume)"}.get(reason, "")
-              if normal else f"оборвалась (окно закрыто или сигнал, SessionEnd: {reason or '?'})")
+    status = (tr("закрыта") + {"clear": " (/clear)", "logout": " (logout)", "resume": " (/resume)"}.get(reason, "")
+              if normal else tr("оборвалась (окно закрыто или сигнал, SessionEnd: {a})", a=reason or '?'))
     rec = dict(rec)
     rec.setdefault("cwd", data.get("cwd"))
     if marker and marker.get("title") and not rec.get("name"):
@@ -772,17 +805,18 @@ def review_digest(cfg, q):
     info = scan_transcript(tp, cfg["journal"]["review_kb"], keep_msgs=40) if tp else None
     if not info:
         return None
-    lines = [f"# Оборвавшаяся сессия «{one_line(scrub(q.get('title') or ''), 80)}» [{q['sid'][:8]}]",
-             f"Конец: {datetime.fromtimestamp(q.get('ended') or time.time()):%Y-%m-%d %H:%M} · {q.get('reason', '')}",
-             f"Переписка: {tp} (хвост {cfg['journal']['review_kb']} КБ разобран ниже)"]
+    lines = [tr("# Оборвавшаяся сессия «{a}» [{b}]", a=one_line(scrub(q.get('title') or ''), 80), b=q['sid'][:8]),
+             tr("Конец: {a:%Y-%m-%d %H:%M} · {b}",
+                a=datetime.fromtimestamp(q.get('ended') or time.time()), b=q.get('reason', '')),
+             tr("Переписка: {tp} (хвост {a} КБ разобран ниже)", tp=tp, a=cfg['journal']['review_kb'])]
     flags = open_flags(info)
     if flags:
-        lines.append("Незакрытое по последним репликам: " + "; ".join(flags))
+        lines.append(tr("Незакрытое по последним репликам: ") + "; ".join(flags))
     agents = running_agents(tp, info.get("last_ts"))
     if agents:
-        lines.append("Агенты не сдали отчёт: " + ", ".join(agents))
+        lines.append(tr("Агенты не сдали отчёт: ") + ", ".join(agents))
     if info.get("away"):
-        lines.append("Сводка Claude Code: " + one_line(scrub(info["away"]), 400))
+        lines.append(tr("Сводка Claude Code: ") + one_line(scrub(info["away"]), 400))
     lines.append("")
     body = []
     for ts, who, txt in info["msgs"]:
@@ -839,6 +873,7 @@ def queue_size():
 
 # ------------------------------------------------------------------ летопись
 FACT_KINDS = ("выкачено", "подано", "оплачено", "решение", "агент", "сам", "незакрыто", "другое")
+FACT_KINDS_EN = ("shipped", "submitted", "paid", "decision", "agent", "manual", "open", "other")  # те же виды в prompt.en.md
 _AUTO_RE = re.compile(r"^- \[( |x)\] (\d{4}-\d\d-\d\d \d\d:\d\d) · (.*) · #([0-9a-f]{6})\s*$")
 
 
@@ -897,7 +932,7 @@ def append_facts(cfg, facts, titles=None, now=None):
     path = C.jpath(cfg, "auto")
     added = []
     with _locked("journal-auto.lock"):
-        head, lines = _split(_read(path), AUTO_HEAD.replace("{max_kb}", str(cfg["journal"]["max_kb"]))
+        head, lines = _split(_read(path), _head(AUTO_HEAD, AUTO_HEAD_EN).replace("{max_kb}", str(cfg["journal"]["max_kb"]))
                              .replace("{unsynced}", str(cfg["journal"]["unsynced_min"])))
         have = {x["id"] for x in parse_auto("\n".join(lines))}
         seen = _seen_ids()
@@ -912,10 +947,10 @@ def append_facts(cfg, facts, titles=None, now=None):
             fid = fact_id(sess, text)
             if fid in have or fid in seen_set:
                 continue
-            kind = str(f.get("kind") or "другое").strip().lower()
-            kind = kind if kind in FACT_KINDS else "другое"
+            kind = str(f.get("kind") or "").strip().lower()
+            kind = kind if kind in FACT_KINDS or kind in FACT_KINDS_EN else tr("другое")
             title = one_line(scrub(f.get("title") or titles.get(sess) or ""), 40)
-            who = (sess or "общее") + (f" «{title}»" if title else "")
+            who = (sess or tr("общее")) + (f" «{title}»" if title else "")
             ln = f"- [ ] {_fact_time(f, now):%Y-%m-%d %H:%M} · {who} · {kind} · {text} · #{fid}"
             lines.append(ln)
             have.add(fid)
@@ -1000,7 +1035,7 @@ def backfill(cfg, since_ts, live_sids=()):
         out.append((info.get("last_ts") or mt, sid, info, tp))
     lines = []
     for when, sid, info, tp in sorted(out):
-        line = session_line(cfg, sid, info, "без отметки (до журнала)", when, None, running_agents(tp, info.get("last_ts")))
+        line = session_line(cfg, sid, info, tr("без отметки (до журнала)"), when, None, running_agents(tp, info.get("last_ts")))
         write_session(cfg, sid, line)
         lines.append(line)
     return lines

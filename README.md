@@ -4,7 +4,8 @@
 
 The setup one person uses to work with Claude Code every day, with the personal parts taken out: working rules for the
 agent, each with the real mistake behind it; a long-term memory wired into Claude Code's hooks; method skills; and a
-desktop panel that watches all open sessions and runs a read-only auditor over them. It installs into your home folder
+session panel (a desktop window on Linux, a terminal view on any OS) that watches all open sessions and runs a read-only
+auditor over them. It installs into your home folder
 with one script and starts with an empty memory that fills up as you work.
 
 It is for people who use Claude Code across many projects and sessions, and keep running into the same problems: the
@@ -18,12 +19,12 @@ will look, does more than it was asked, or takes an irreversible step without a 
 | 70 rules in 9 topics, each as rule / why (the incident) / how to apply | [`rules/`](rules) (index in [`rules/README.md`](rules/README.md)) |
 | the short form Claude Code loads in every session, and how memory is explained to a fresh agent | [`claude/CLAUDE.md`](claude/CLAUDE.md) |
 | method skills: event chains, CRM interfaces, landing pages and motion, server security, field networks, TikTok, Instagram | [`claude/skills/`](claude/skills) |
-| the session panel and its sandboxed auditor (Linux, X11) | [`panel/`](panel) ([`panel/README.md`](panel/README.md)) |
+| the session panel (in a terminal on any OS; as a desktop window with a sandboxed auditor on Linux, X11) | [`panel/`](panel) ([`panel/README.md`](panel/README.md)) |
 | the memory layout an agent starts from, and note templates with frontmatter | [`vault/`](vault), [`templates/`](templates) |
 | how the hooks are merged into an existing `settings.json` without touching other settings | [`vault-app/bin/install-settings.js`](vault-app/bin/install-settings.js), [`claude/settings.example.json`](claude/settings.example.json) |
 | one memory server for any number of sessions, and finding the Claude Code process on Windows / Linux / macOS | [`vault-app/bin/vaultctl.js`](vault-app/bin/vaultctl.js), [`vault-app/lib/platform.js`](vault-app/lib/platform.js) |
 | the guard that rejects requests sent to the local server by other sites through the browser | `guard()` in [`vault-app/server.js`](vault-app/server.js) |
-| what is tested | [`vault-app/test/`](vault-app/test): 48 tests, `npm test`; [`panel/tests/`](panel/tests): 45 tests, `python3 -m unittest discover -s tests`; throwaway folders, no network |
+| what is tested | [`vault-app/test/`](vault-app/test): 48 tests, `npm test`; [`panel/tests/`](panel/tests): 102 tests, `python3 -m unittest discover -s tests`; throwaway folders, no network |
 
 ## The problem
 
@@ -54,7 +55,7 @@ The workbench addresses these with:
    time, plus a local web UI. Search matches word forms and a synonyms file.
 6. **Method skills** ([`claude/skills/`](claude/skills)): the result of research trips the agent took when it lacked
    the know-how, written so the next session starts from them instead of from zero.
-7. **A session panel with an auditor** ([`panel/`](panel), optional, Linux/X11): every open session and its subagents
+7. **A session panel with an auditor** ([`panel/`](panel), optional; in any terminal, or as a desktop window on Linux/X11): every open session and its subagents
    on one screen, warnings about conflicts, a journal of every session, and a sandboxed Claude Code session that
    reviews the others and logs state-changing facts for memory.
 
@@ -84,11 +85,11 @@ claude/
     field-network/       on-site network work, with network-doctor.sh
     tiktok-algorithm/    how TikTok distributes views, a video template, analytics
     instagram-algorithm/ how Instagram distributes reach, SEO, Trial Reels, posting time
-panel/                 the session panel with the auditor (Python, GTK 3; Linux, X11)
+panel/                 the session panel with the auditor (Python; a terminal view anywhere, a GTK 3 window on Linux/X11)
 vault/                 → ~/claude-vault: empty memory (index, folders, open tasks, test checklist, facts files)
 templates/             notes (user, feedback, project state, project log, reference), agent, agent desk, skill
 vault-app/             memory server, CLI, facts, recall (a cross-platform copy of vault-app, see below)
-bin/                   vault, vault-recall, vault-commit, vaultctl wrappers for Git Bash (sh) and cmd/PowerShell (.cmd)
+bin/                   vault, vault-recall, vault-commit, vaultctl, claude-panel wrappers for Git Bash (sh) and cmd/PowerShell (.cmd)
 install.sh             installer for Linux and macOS
 install.ps1            installer for Windows
 ```
@@ -130,14 +131,14 @@ The hooks the installer adds to `~/.claude/settings.json`:
 
 ## Install
 
-Requirements: [Claude Code](https://code.claude.com/docs), Node.js 20 or newer, git. For the panel: Linux with X11,
-GNOME Terminal, Python 3 with GTK 3, VTE and libwnck (`sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91
-gir1.2-wnck-3.0`).
+Requirements: [Claude Code](https://code.claude.com/docs), Node.js 20 or newer, git. For the panel: Python 3.9 or newer;
+its desktop window also needs Linux with X11, GNOME Terminal, GTK 3, VTE and libwnck (`sudo apt install python3-gi
+gir1.2-gtk-3.0 gir1.2-vte-2.91 gir1.2-wnck-3.0`).
 
 ```bash
 # Linux / macOS
 git clone https://github.com/Eljonio/claude-workbench && cd claude-workbench
-./install.sh                      # options: --owner "Name", --force, --panel (Linux, X11)
+./install.sh                      # options: --owner "Name", --force, --panel
 ```
 
 ```powershell
@@ -152,7 +153,9 @@ the panel's three hooks too); puts the commands on PATH (`~/.local/bin` symlinks
 `%USERPROFILE%\claude-workbench\bin` on the user PATH on Windows; with `--panel`, `claude-panel` as well); starts the
 memory server once to check it.
 
-With `--panel`, the panel starts with the first interactive Claude Code session and closes 60 s after the last one.
+With `--panel` on Linux with X11, the panel window starts with the first interactive Claude Code session and closes
+60 s after the last one. On Wayland, macOS and Windows open the panel in a terminal: `claude-panel tui`
+(`claude-panel.cmd tui` on Windows, which needs Python).
 `claude-panel install-dock` adds a GNOME launcher; `claude-panel auditor off` turns the auditor off (it is the only
 part that spends tokens). Details: [`panel/README.md`](panel/README.md).
 
@@ -204,14 +207,15 @@ Everything else, including `guard()` (Host allow-list against DNS rebinding, `Or
 ## What was verified
 
 - `npm test` in `vault-app/`: 48 tests, 48 pass (Linux, Node 24).
-- `python3 -m unittest discover -s tests` in `panel/`: 45 tests, 45 pass (Linux, Python 3.12, with GTK and VTE).
+- `python3 -m unittest discover -s tests` in `panel/`: 102 tests, 102 pass (Linux, Python 3.12, with GTK and VTE).
 - `install.sh` in a throwaway `HOME` on Linux: fresh install, re-run, install over an existing `CLAUDE.md` and
   `settings.json` with foreign hooks, `--force`. Then the three hook commands exactly as written into `settings.json`:
   the server started, recall answered, `vault` commands and facts worked, and the server stopped after `SessionEnd`.
 - `install.ps1` with PowerShell 7 on Linux, in a throwaway `HOME`: completed. The PATH and `VAULT_OWNER` steps write
   the Windows user environment, which PowerShell on Linux doesn't have, so they weren't exercised.
 - On every push, GitHub Actions runs the vault-app tests, the installer and `vault issues` / `vault fact ls` on GitHub-hosted
-  Linux, Windows (Server 2025) and macOS machines, and the panel tests on Linux ([workflow](.github/workflows/test.yml)).
+  Linux, Windows (Server 2025) and macOS machines, and the panel tests plus a one-shot `claude-panel tui` on Linux, Windows and macOS with Python 3.12 and on Linux with
+  Python 3.9 ([workflow](.github/workflows/test.yml)).
 - Not verified: a live Claude Code session on Windows or macOS (the hooks firing inside Claude Code), and desktop
   Windows 10/11.
 
@@ -219,11 +223,11 @@ Everything else, including `guard()` (Host allow-list against DNS rebinding, `Or
 
 - **Windows and macOS are covered by CI only.** The tests and the installer pass on GitHub-hosted Windows Server and
   macOS machines; nobody has used the workbench with a live Claude Code session there day to day.
-- **vault-app and the panel speak Russian**: their UI, CLI messages, recall and hook output, the journal and the
-  auditor's prompt are in Russian. English queries work; English stemming is minimal. The rules, templates,
+- **vault-app speaks Russian**: its UI, CLI messages and recall output are in Russian. The panel follows the system
+  language (English or Russian). English queries work; English stemming is minimal. The rules, templates,
   `CLAUDE.md` and the skills are in English.
-- **The panel is Linux/X11/GNOME Terminal only** and reads Claude Code's undocumented session files, which an update can
-  change.
+- **The panel's desktop window and auditor are Linux/X11/GNOME Terminal only**; elsewhere the panel runs in a terminal,
+  without the auditor. It reads Claude Code's undocumented session files, which an update can change.
 - **The skills are snapshots of research done in 2026** (platform algorithms, security flags of `claude -p`, browser
   support). Re-check numbers and flags against current sources before relying on them.
 - **Recall is lexical** (stems plus a hand-written synonyms file), not semantic.

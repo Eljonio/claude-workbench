@@ -6,9 +6,19 @@ import sys
 from datetime import datetime
 
 from . import config as C
+from . import i18n
 from .collector import cut, fmt_dur, short_path, status_word, AGENT_WORDS
+from .i18n import tr
 
-PROMPT_TEMPLATE = os.path.join(C.APP_DIR, "auditor", "prompt.md")
+PROMPT_TEMPLATE = os.path.join(C.APP_DIR, "auditor", "prompt.md")        # русский — исходный
+PROMPT_TEMPLATE_EN = os.path.join(C.APP_DIR, "auditor", "prompt.en.md")
+
+
+def prompt_template():
+    """Промпт аудитора на языке интерфейса: аудитор пишет замечания и факты на том же языке."""
+    if i18n.lang() == "en" and os.path.exists(PROMPT_TEMPLATE_EN):
+        return PROMPT_TEMPLATE_EN
+    return PROMPT_TEMPLATE
 
 RISKY = [
     r"--go\b", r"IG_STORIES_GO", r"armed[\"']?\s*[:=]\s*true", r"\bdeploy", r"git\s+push",
@@ -19,10 +29,21 @@ RISKY = [
 RISKY_RE = re.compile("|".join(RISKY), re.I)
 
 
+def risky_re(cfg=None):
+    """Общий список + свои шаблоны из auditor.risky_extra (например, вход на свой прод-сервер)."""
+    extra = [str(x) for x in ((cfg or C.load_config())["auditor"].get("risky_extra") or []) if x]
+    if not extra:
+        return RISKY_RE
+    try:
+        return re.compile("|".join(RISKY + extra), re.I)
+    except re.error:
+        return RISKY_RE
+
+
 def write_files():
     """Сгенерировать промпт и настройки аудитора в RUN_DIR (пути подставляются)."""
     C.ensure_run_dir()
-    with open(PROMPT_TEMPLATE, encoding="utf-8") as f:
+    with open(prompt_template(), encoding="utf-8") as f:
         text = f.read()
     cfg = C.load_config()
     text = (text.replace("{BOARD_TXT}", C.BOARD_TXT).replace("{BOARD_JSON}", C.BOARD_JSON)
@@ -96,9 +117,10 @@ def env():
 
 def risky_steps(board, since):
     out = []
+    rx = risky_re()
     for s in board["sessions"]:
         for act in s.get("recent_actions", []):
-            if (act.get("ts") or 0) > since and RISKY_RE.search(act.get("what", "")):
+            if (act.get("ts") or 0) > since and rx.search(act.get("what", "")):
                 out.append(f"«{cut(s['title'], 30)}» [{s['short']}]: {cut(act['what'], 150)}")
     return out[-6:]
 
@@ -108,12 +130,12 @@ def session_line(s, now):
     dur = fmt_dur(now - s["status_since"]) if s.get("status_since") else ""
     line = f"«{cut(s['title'], 45)}» [{s['short']} pid {s['pid']}] {st} {dur}"
     if s.get("repo"):
-        line += f"; правит {short_path(s['repo'])}"
+        line += tr("; правит {a}", a=short_path(s['repo']))
     if s.get("agents"):
-        line += "; агенты: " + ", ".join(f"{a['type']} «{cut(a['desc'], 25)}» {AGENT_WORDS.get(a['state'], a['state'])}"
+        line += tr("; агенты: ") + ", ".join(f"{a['type']} «{cut(a['desc'], 25)}» {AGENT_WORDS.get(a['state'], a['state'])}"
                                          for a in s["agents"][:3])
     if s.get("last_prompt"):
-        line += f"; запрос: «{cut(s['last_prompt'], 60)}»"
+        line += tr("; запрос: «{a}»", a=cut(s['last_prompt'], 60))
     return line
 
 
@@ -130,8 +152,8 @@ def build_delta(board, since, now, closed=(), last_facts=(), limit_kb=8):
         for a in s.get("agents") or []:
             if a.get("ended") and a["ended"] > since and a.get("state") in ("done", "failed", "killed", "blocked"):
                 word = AGENT_WORDS.get(a["state"], a["state"])
-                rows.append((a["ended"], f"{datetime.fromtimestamp(a['ended']):%H:%M} агент {a['type']} "
-                                         f"«{cut(a.get('desc'), 50)}» — {word}: {cut(a.get('report') or '', 600)}"))
+                rows.append((a["ended"], tr("{a:%H:%M} агент {b} «{c}» — {word}: {d}",
+                                            a=datetime.fromtimestamp(a['ended']), b=a['type'], c=cut(a.get('desc'), 50), word=word, d=cut(a.get('report') or '', 600))))
         if rows:
             rows.sort()
             n += len(rows)
@@ -139,8 +161,9 @@ def build_delta(board, since, now, closed=(), last_facts=(), limit_kb=8):
                            [r for _, r in rows]))
     if not n:
         return 0
-    head = [f"# Новые реплики с {datetime.fromtimestamp(since):%d.%m %H:%M} по {datetime.fromtimestamp(now):%H:%M}"]
-    tail = ["", "# Последние строки летописи (эти факты уже записаны — не повторяй)"] + (list(last_facts) or ["(пусто)"])
+    head = [tr("# Новые реплики с {a:%d.%m %H:%M} по {b:%H:%M}",
+               a=datetime.fromtimestamp(since), b=datetime.fromtimestamp(now))]
+    tail = ["", tr("# Последние строки летописи (эти факты уже записаны — не повторяй)")] + (list(last_facts) or [tr("(пусто)")])
     limit = limit_kb * 1024
 
     def render():
@@ -165,30 +188,32 @@ def compose_tick(board, reason, events, since, now, extra=None):
     """Одна строка (без переводов строк — чтобы Enter не отправил сообщение по частям).
     extra: delta_n, reviews [(title, sid8, path)], unsynced [(id, body)], dropped [ids], delivered [ids]."""
     extra = extra or {}
-    parts = [f"[ТИК АУДИТА {datetime.fromtimestamp(now):%H:%M} · {reason}]"]
+    parts = [tr("[ТИК АУДИТА {a:%H:%M} · {reason}]", a=datetime.fromtimestamp(now), reason=reason)]
     if events:
-        parts.append("События: " + cut("; ".join(events), 600))
+        parts.append(tr("События: ") + cut("; ".join(events), 600))
     if extra.get("delta_n"):
-        parts.append(f"Новые реплики и отчёты агентов ({extra['delta_n']}): {C.DELTA_TXT} — прочитай и выпиши факты в facts.")
+        parts.append(tr("Новые реплики и отчёты агентов ({a}): {b} — прочитай и выпиши факты в facts.",
+                        a=extra['delta_n'], b=C.DELTA_TXT))
     if extra.get("reviews"):
-        parts.append("Оборвавшиеся сессии к разбору (незакрытое → facts, вид «незакрыто»): " + "; ".join(
+        parts.append(tr("Оборвавшиеся сессии к разбору (незакрытое → facts, вид «незакрыто»): ") + "; ".join(
             f"«{cut(t, 40)}» [{sid}] {p}" for t, sid, p in extra["reviews"]))
     if extra.get("unsynced"):
-        parts.append("Не перенесены в память дольше срока — сверь со столами и open_tasks: " + cut("; ".join(
+        parts.append(tr("Не перенесены в память дольше срока — сверь со столами и open_tasks: ") + cut("; ".join(
             f"#{i} {cut(b, 90)}" for i, b in extra["unsynced"]), 700))
     if extra.get("dropped"):
-        parts.append("Сняты пультом по давности (>1 ч без изменений), не возвращай без нового факта: "
+        parts.append(tr("Сняты пультом по давности (>1 ч без изменений), не возвращай без нового факта: ")
                      + ", ".join(extra["dropped"][:10]))
     if extra.get("delivered"):
-        parts.append("Уже показаны в своей сессии (после этого там был ответ) — сними, если нового нет: "
+        parts.append(tr("Уже показаны в своей сессии (после этого там был ответ) — сними, если нового нет: ")
                      + ", ".join(extra["delivered"][:10]))
     risky = risky_steps(board, since)
     if risky:
-        parts.append("Рискованные шаги с прошлой проверки: " + cut("; ".join(risky), 700))
+        parts.append(tr("Рискованные шаги с прошлой проверки: ") + cut("; ".join(risky), 700))
     if board["warnings"]:
-        parts.append("Предупреждения панели: " + cut("; ".join(w["text"] for w in board["warnings"]), 400))
+        parts.append(tr("Предупреждения панели: ") + cut("; ".join(w["text"] for w in board["warnings"]), 400))
     lines = [session_line(s, now) for s in board["sessions"]]
-    parts.append("Сессии: " + (cut(" ¦ ".join(lines), 900) if lines else "нет"))
-    parts.append(f"Подробно: {C.BOARD_JSON}. Перепиши {C.AUDIT_JSON} (items, facts, carried) и ответь одной строкой.")
+    parts.append(tr("Сессии: ") + (cut(" ¦ ".join(lines), 900) if lines else tr("нет")))
+    parts.append(tr("Подробно: {a}. Перепиши {b} (items, facts, carried) и ответь одной строкой.",
+                    a=C.BOARD_JSON, b=C.AUDIT_JSON))
     msg = " ".join(parts)
     return " ".join(msg.split())  # никаких \n и \r внутри

@@ -1,0 +1,4 @@
+#!/bin/sh
+PY=python3
+command -v python3 >/dev/null 2>&1 || PY=python
+exec "$PY" "$(dirname "$0")/../panel/bin/claude-panel" "$@"

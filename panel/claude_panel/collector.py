@@ -13,6 +13,8 @@ import time
 from datetime import datetime
 
 from . import config as C
+from . import osdep
+from .i18n import Words, tr
 from .tail import Tail, mask_secrets
 
 
@@ -20,33 +22,33 @@ def _scrub(text):
     from .journal import scrub  # вычистка секретов посильнее mask_secrets (пароли, коды, ключи)
     return scrub(text)
 
-STATUS_WORDS = {
+STATUS_WORDS = Words({
     "busy": "работает",
     "idle": "ждёт тебя",
     "waiting": "ждёт ответа",
     "shell": "фоновая команда",
-}
-WAITING_WORDS = {
+})
+WAITING_WORDS = Words({
     "permission prompt": "нужно разрешение",
     "input needed": "задал вопрос",
     "dialog open": "открыт диалог",
     "sandbox request": "просит сеть",
     "worker request": "запрос воркера",
-}
-AGENT_WORDS = {
+})
+AGENT_WORDS = Words({
     "running": "работает",
     "stale": "молчит",
     "done": "готово",
     "failed": "упал",
     "killed": "остановлен",
     "blocked": "ждёт ввода",
-}
-AGENT_PAST = {
+})
+AGENT_PAST = Words({
     "done": "закончил",
     "failed": "упал",
     "killed": "остановлен",
     "blocked": "ждёт ввода",
-}
+})
 FINISH_REASONS = {"end_turn", "stop_sequence", "max_tokens", "refusal"}
 
 
@@ -56,15 +58,15 @@ def fmt_dur(sec):
         return "?"
     sec = max(0, int(sec))
     if sec < 60:
-        return "<1 мин"
+        return tr("<1 мин")
     m = sec // 60
     if m < 60:
-        return f"{m} мин"
+        return tr("{m} мин", m=m)
     h, m = divmod(m, 60)
     if h < 24:
-        return f"{h} ч {m} мин" if m else f"{h} ч"
+        return tr("{h} ч {m} мин", h=h, m=m) if m else tr("{h} ч", h=h)
     d, h = divmod(h, 24)
-    return f"{d} д {h} ч"
+    return tr("{d} д {h} ч", d=d, h=h)
 
 
 def fmt_clock(ts):
@@ -74,42 +76,12 @@ def fmt_clock(ts):
 def short_path(p):
     if not p:
         return ""
-    return "~" + p[len(C.HOME):] if p == C.HOME or p.startswith(C.HOME + "/") else p
+    return "~" + p[len(C.HOME):] if p == C.HOME or p.startswith(C.HOME + os.sep) else p
 
 
 def cut(s, n):
     s = " ".join(str(s or "").split())
     return s if len(s) <= n else s[: n - 1] + "…"
-
-
-def read_proc_stat(pid):
-    """(ppid, starttime) из /proc/<pid>/stat или None."""
-    try:
-        with open(f"/proc/{pid}/stat", "rb") as f:
-            raw = f.read().decode(errors="replace")
-    except OSError:
-        return None
-    rest = raw[raw.rfind(")") + 2:].split()
-    # rest[0] = поле 3 (state); поле 4 = ppid → rest[1]; поле 22 = starttime → rest[19]
-    try:
-        return int(rest[1]), rest[19], int(rest[4])  # ppid, starttime, tty_nr
-    except (IndexError, ValueError):
-        return None
-
-
-def proc_env_has(pid, key):
-    try:
-        with open(f"/proc/{pid}/environ", "rb") as f:
-            return (key.encode() + b"=1") in f.read().split(b"\0")
-    except OSError:
-        return False
-
-
-def tty_name(tty_nr):
-    major, minor = (tty_nr >> 8) & 0xFFF, (tty_nr & 0xFF) | ((tty_nr >> 12) & 0xFFF00)
-    if 136 <= major <= 143:
-        return f"pts/{(major - 136) * 256 + minor}"
-    return None
 
 
 # ---------------------------------------------------------------- сборщик
@@ -134,29 +106,25 @@ class Collector:
                 pid = int(rec.get("pid") or os.path.basename(path).split(".")[0])
             except (OSError, ValueError):
                 continue
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                continue
-            except PermissionError:
-                pass
-            st = read_proc_stat(pid)
+            st = osdep.proc_info(pid)
             if not st:
-                continue
-            ppid, start, tty_nr = st
-            if rec.get("procStart") and str(rec["procStart"]) != start:
+                continue  # процесса уже нет
+            ppid, start, tty = st
+            if osdep.HAS_PROC and rec.get("procStart") and str(rec["procStart"]) != start:
                 continue  # pid переиспользован другим процессом — файл устарел
             key = (pid, start)
             if key not in self.auditor_cache:
                 self.auditor_cache[key] = (
                     pid in self.auditor_pids
                     or (rec.get("name") == C.AUDITOR_NAME and rec.get("nameSource") in (None, "user", "peer"))
-                    or proc_env_has(pid, C.AUDITOR_ENV))
+                    or osdep.proc_env_has(pid, C.AUDITOR_ENV))
             is_aud = self.auditor_cache[key] or pid in self.auditor_pids
-            pst = read_proc_stat(ppid)
+            pst = osdep.proc_info(ppid) if ppid else None
             rec["_ppid"] = ppid
-            rec["_order"] = int(pst[1]) if pst else int(start)
-            rec["_tty"] = tty_name(tty_nr)
+            # порядок открытия терминалов: старт shell-родителя (на Linux — число из /proc), иначе старт самой сессии
+            order = (pst[1] if pst else start) or ""
+            rec["_order"] = int(order) if order.isdigit() else int(rec.get("startedAt") or 0)
+            rec["_tty"] = tty
             rec["_auditor"] = is_aud
             out.append(rec)
         return out
@@ -185,7 +153,7 @@ class Collector:
         d = os.path.dirname(path)
         chain = []
         root = None
-        while d and d not in ("/", C.HOME):
+        while d and d not in ("/", C.HOME) and os.path.dirname(d) != d:  # корень диска на Windows — сам себе родитель
             if d in self.git_cache:
                 root = self.git_cache[d]
                 break
@@ -309,10 +277,10 @@ class Collector:
             # правки: свои + агентов
             edits = []
             for p, ts in t.edits.items():
-                edits.append((p, ts, "сессия"))
+                edits.append((p, ts, tr("сессия")))
             for a in agents:
                 for p, ts in a.pop("_edits").items():
-                    edits.append((p, ts, f"агент {a['type']}"))
+                    edits.append((p, ts, tr("агент {a}", a=a['type'])))
             repos = {}
             for p, ts, by in edits:
                 if not ts or p.startswith("/tmp/"):
@@ -388,13 +356,14 @@ class Collector:
         for sid, group in by_sid.items():
             if len(group) > 1:
                 pids = ", ".join(str(g["pid"]) for g in group)
-                text = f"Один чат открыт в {len(group)} терминалах (pid {pids}) — ответы перемешаются, закрой лишний"
+                text = tr("Один чат открыт в {a} терминалах (pid {pids}) — ответы перемешаются, закрой лишний",
+                          a=len(group), pids=pids)
                 out.append({"kind": "dup", "key": f"dup:{sid}", "sids": [sid], "pids": [g["pid"] for g in group],
                             "level": "high", "text": text})
                 for g in group:
                     g["warnings"].append({"kind": "dup", "level": "high",
-                                          "text": f"Этот чат открыт ещё в терминале: pid "
-                                                  f"{', '.join(str(x['pid']) for x in group if x is not g)}"})
+                                          "text": tr("Этот чат открыт ещё в терминале: pid {a}",
+                                                     a=', '.join(str(x['pid']) for x in group if x is not g))})
         # две разные сессии правят один репо/файл
         window = b["repo_window_min"] * 60
         ignore = {os.path.expanduser(x) for x in b.get("conflict_ignore") or []}
@@ -412,11 +381,11 @@ class Collector:
             titles = [f"«{cut(s['title'], 40)}»" for s, _ in who.values()]
             out.append({"kind": "repo", "key": f"repo:{path}:{','.join(sorted(who))}", "sids": sorted(who),
                         "level": "high", "path": path,
-                        "text": f"{short_path(path)} правят одновременно: {', '.join(titles)}"})
+                        "text": tr("{a} правят одновременно: {b}", a=short_path(path), b=', '.join(titles))})
             for s, r in who.values():
                 others = [f"«{cut(o['title'], 40)}»" for o, _ in who.values() if o is not s]
                 s["warnings"].append({"kind": "repo", "level": "high",
-                                      "text": f"{short_path(path)} правит ещё {', '.join(others)}"})
+                                      "text": tr("{a} правит ещё {b}", a=short_path(path), b=', '.join(others))})
         # агент готов, а сессия ждёт пользователя и ответа нет
         lim = b["unaccepted_min"] * 60
         for s in sessions:
@@ -435,9 +404,9 @@ class Collector:
             if not done:
                 continue
             a = max(done, key=lambda a: a["ended"])
-            more = f" (+ещё {len(done) - 1})" if len(done) > 1 else ""
-            text = (f"Агент «{cut(a['desc'], 50)}» {AGENT_PAST[a['state']]} {fmt_dur(now - a['ended'])} назад"
-                    f"{more}, а ответа в чате нет")
+            more = tr(" (+ещё {a})", a=len(done) - 1) if len(done) > 1 else ""
+            text = (tr("Агент «{a}» {b} {c} назад{more}, а ответа в чате нет",
+                       a=cut(a['desc'], 50), b=AGENT_PAST[a['state']], c=fmt_dur(now - a['ended']), more=more))
             s["warnings"].append({"kind": "unaccepted", "level": "warn", "text": text})
             out.append({"kind": "unaccepted", "key": f"unacc:{s['sid']}:{a['id']}", "sids": [s["sid"]],
                         "level": "warn", "text": f"«{cut(s['title'], 40)}»: {text}"})
@@ -481,19 +450,20 @@ def diff_events(prev, cur):
     for aid, (a, s) in ca.items():
         old = pa.get(aid)
         if old and old[0]["state"] in ("running", "stale") and a["state"] in ("done", "failed", "killed", "blocked"):
-            ev.append(f"агент {a['type']} «{cut(a['desc'], 60)}» в сессии «{cut(s['title'], 50)}» — "
-                      f"{AGENT_PAST.get(a['state'], a['state'])}")
+            ev.append(tr("агент {a} «{b}» в сессии «{c}» — {d}",
+                         a=a['type'], b=cut(a['desc'], 60), c=cut(s['title'], 50), d=AGENT_PAST.get(a['state'], a['state'])))
     cur_sids = {s["sid"] for s in cur["sessions"]}
     gone = {}
     for s in prev["sessions"]:
         if s["sid"] not in cur_sids and is_human_session(s):
             gone[s["sid"]] = s
     for s in gone.values():
-        ev.append(f"сессия «{cut(s['title'], 50)}» закрыта (последний запрос: «{cut(s['last_prompt'], 80)}»)")
+        ev.append(tr("сессия «{a}» закрыта (последний запрос: «{b}»)",
+                     a=cut(s['title'], 50), b=cut(s['last_prompt'], 80)))
     prev_keys = {w["key"] for w in prev["warnings"]}
     for w in cur["warnings"]:
         if w["kind"] in ("dup", "repo") and w["key"] not in prev_keys:
-            ev.append(("дубль чата: " if w["kind"] == "dup" else "конфликт: ") + w["text"])
+            ev.append((tr("дубль чата: ") if w["kind"] == "dup" else tr("конфликт: ")) + w["text"])
     return ev
 
 
@@ -501,26 +471,27 @@ def diff_events(prev, cur):
 def status_word(s):
     st = s.get("status")
     if st == "waiting":
-        return WAITING_WORDS.get(s.get("waiting_for") or "", "ждёт ответа")
+        return WAITING_WORDS.get(s.get("waiting_for") or "", tr("ждёт ответа"))
     return STATUS_WORDS.get(st, st or "?")
 
 
 def render_text(board, now=None):
     """Компактная текстовая версия board — для аудитора и людей."""
     now = now or time.time()
-    lines = [f"Пульт Claude · {fmt_clock(board['generated'])} · сессий: {len(board['sessions'])}"]
+    lines = [tr("Пульт Claude · {a} · сессий: {b}", a=fmt_clock(board['generated']), b=len(board['sessions']))]
     for s in board["sessions"]:
         head = (f"- «{s['title']}» [{s['short']} pid {s['pid']}] {status_word(s)} "
                 f"{fmt_dur(now - s['status_since']) if s['status_since'] else ''}")
         if s["repo"]:
-            head += f"; правит {short_path(s['repo'])}"
+            head += tr("; правит {a}", a=short_path(s['repo']))
         lines.append(head)
         if s["last_prompt"]:
-            lines.append(f"    запрос: «{cut(mask_secrets(s['last_prompt']), 160)}»")
+            lines.append(tr("    запрос: «{a}»", a=cut(mask_secrets(s['last_prompt']), 160)))
         for a in s["agents"]:
             when = (f"{fmt_dur(now - a['started'])}" if a["state"] in ("running", "stale") and a["started"]
-                    else f"{fmt_dur(now - a['ended'])} назад" if a["ended"] else "")
-            lines.append(f"    агент {a['type']} «{cut(a['desc'], 70)}»: {AGENT_WORDS.get(a['state'], a['state'])} {when}")
+                    else tr("{a} назад", a=fmt_dur(now - a['ended'])) if a["ended"] else "")
+            lines.append(tr("    агент {a} «{b}»: {c} {when}",
+                            a=a['type'], b=cut(a['desc'], 70), c=AGENT_WORDS.get(a['state'], a['state']), when=when))
         for w in s["warnings"]:
             lines.append(f"    ⚠ {w['text']}")
     return "\n".join(lines) + "\n"
