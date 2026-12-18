@@ -1,0 +1,30 @@
+[Desktop Entry]
+Type=Application
+Name=Пульт Claude
+Comment=Сессии Claude Code и аудитор: показать пульт
+Exec=@BIN@ up
+Icon=@ICON@
+Terminal=false
+StartupNotify=false
+Categories=Utility;
+Actions=hide;tick;restart;pin;unpin;
+
+[Desktop Action hide]
+Name=Убрать с экрана
+Exec=@BIN@ hide
+
+[Desktop Action tick]
+Name=Аудитор: проверить сейчас
+Exec=@BIN@ tick
+
+[Desktop Action restart]
+Name=Аудитор: перезапустить
+Exec=@BIN@ restart-auditor
+
+[Desktop Action pin]
+Name=Закрепить (окна не уходят под пульт)
+Exec=@BIN@ pin
+
+[Desktop Action unpin]
+Name=Открепить
+Exec=@BIN@ unpin
