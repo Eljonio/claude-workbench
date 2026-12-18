@@ -64,6 +64,10 @@ class Cli(Base):
             self.addCleanup(p.stop)
         self.pid = None
 
+    def sent(self):
+        """Сигналы, ушедшие пульту. Сигнал 0 — проверка «жив ли процесс» (так её делает osdep там, где нет /proc), не команда."""
+        return [c for c in self.kill.call_args_list if c.args[1] != 0]
+
     def run_cli(self, *args):
         with mock.patch.object(sys, "argv", ["claude-panel", *args]), \
                 mock.patch.object(sys, "stdin", io.StringIO("{}")), mock.patch.object(sys, "stdout", io.StringIO()):
@@ -103,7 +107,7 @@ class Cli(Base):
         C.save_state({"hidden": True})
         self.run_cli("toggle-hidden")
         self.assertEqual(self.cmd_file(), "show")
-        self.kill.assert_called_once()
+        self.assertEqual(len(self.sent()), 1)
         self.start.assert_not_called()
 
     def hook_start(self, source="startup", claude_pid=None, entrypoint="cli"):
@@ -122,7 +126,7 @@ class Cli(Base):
         self.hook_start()
         self.assertEqual(C.load_state(), {"hidden": False, "collapsed": True})
         self.start.assert_called_once()
-        self.kill.assert_not_called()
+        self.assertEqual(self.sent(), [])
 
     @WINDOW_ONLY
     def test_new_terminal_shows_hidden_panel_running(self):
@@ -131,7 +135,7 @@ class Cli(Base):
         C.save_state({"hidden": True})
         self.hook_start()
         self.assertEqual(self.cmd_file(), "show")
-        self.kill.assert_called_once()
+        self.assertEqual(len(self.sent()), 1)
         self.start.assert_not_called()
 
     def test_same_process_does_not_show_again(self):
@@ -143,7 +147,7 @@ class Cli(Base):
         for source in ("clear", "compact", "resume", "startup"):
             self.hook_start(source)
         self.assertIsNone(self.cmd_file())
-        self.kill.assert_not_called()
+        self.assertEqual(self.sent(), [])
         self.assertTrue(C.load_state()["hidden"])
 
     def test_clear_in_old_process_does_not_show(self):
@@ -152,7 +156,7 @@ class Cli(Base):
         C.save_state({"hidden": True})
         self.hook_start("compact")
         self.assertIsNone(self.cmd_file())
-        self.kill.assert_not_called()
+        self.assertEqual(self.sent(), [])
 
     def test_show_on_session_start_off(self):
         """panel.show_on_session_start=false — как раньше: убранный пульт хук не показывает, только поднимает процесс."""
@@ -162,7 +166,7 @@ class Cli(Base):
             self.hook_start(claude_pid=1 if self.pid else None)
         self.assertTrue(C.load_state()["hidden"])
         self.assertIsNone(self.cmd_file())
-        self.kill.assert_not_called()
+        self.assertEqual(self.sent(), [])
         self.start.assert_called_once()
 
     def test_script_session_does_not_touch_panel(self):
@@ -170,7 +174,7 @@ class Cli(Base):
         C.save_state({"hidden": True})
         self.hook_start(entrypoint="sdk-cli")
         self.start.assert_not_called()
-        self.kill.assert_not_called()
+        self.assertEqual(self.sent(), [])
         self.assertTrue(C.load_state()["hidden"])
 
     def test_hook_remembers_terminal_of_new_session(self):
@@ -199,7 +203,7 @@ class Cli(Base):
         C.save_state({"hidden": True, "collapsed": True})
         self.run_cli("up")
         self.assertEqual(self.cmd_file(), "up")
-        self.kill.assert_called_once()
+        self.assertEqual(len(self.sent()), 1)
         self.start.assert_not_called()
 
     def test_pin_without_panel_is_remembered(self):
@@ -213,13 +217,13 @@ class Cli(Base):
         self.pid = 4242
         self.run_cli("pin")
         self.assertEqual(self.cmd_file(), "pin")
-        self.kill.assert_called_once()
+        self.assertEqual(len(self.sent()), 1)
 
     def test_open_does_not_show_hidden_panel(self):
         self.pid = 4242
         C.save_state({"hidden": True})
         self.run_cli("open")
-        self.kill.assert_not_called()
+        self.assertEqual(self.sent(), [])
         self.assertTrue(C.load_state()["hidden"])
 
 
