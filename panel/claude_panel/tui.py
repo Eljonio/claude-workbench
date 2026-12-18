@@ -156,7 +156,7 @@ def content(board, audit, w, now=None, cfg=None, window=False):
     out = []
     sessions = board["sessions"]
     if not sessions:
-        out.append([(tr("открытых сессий Claude нет"), "dim")])
+        out += [[(tr("открытых сессий Claude нет"), "dim")], []]
     for s in sessions:
         m = V.card_model(s, now)
         st = m["status"] if m["status"] in ("busy", "idle", "waiting", "shell") else "dead"
