@@ -27,3 +27,7 @@ settings.local.json
 *.swp
 .DS_Store
 .obsidian/
+
+# leftovers of patch and merge tools
+*.orig
+*.rej
