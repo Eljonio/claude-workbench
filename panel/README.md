@@ -21,7 +21,7 @@ the API.
 | what each session is told about the other sessions on every prompt | [`claude_panel/hookprompt.py`](claude_panel/hookprompt.py) |
 | secret scrubbing, the session journal and the fact log | [`claude_panel/journal.py`](claude_panel/journal.py) |
 | the window: terminal look, header buttons, auditor switch | [`claude_panel/panel.py`](claude_panel/panel.py) |
-| what is tested | [`tests/`](tests) — 45 tests, `python3 -m unittest discover -s tests`; GTK tests skip without GTK/VTE |
+| what is tested | [`tests/`](tests) — 102 tests, `python3 -m unittest discover -s tests`; GTK tests skip without GTK/VTE |
 
 ## The problem
 
