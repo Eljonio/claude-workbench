@@ -23,9 +23,9 @@ from claude_panel import config as C  # noqa: E402
 from claude_panel import journal as J  # noqa: E402
 
 DEAD_PID = 99999999  # больше pid_max — процесса нет
-BOT_SID = "fd9b4f32-2b63-4219-8132-50ede38fbac9"
-HUMAN_SID = "172eab1f-e674-4073-bd83-7475c8c186af"
-BOT_PROMPT = "КЛИЕНТ: Сейчас 23.10 15:26 по Алмате, он молчит около 1 ч 45 мин."
+BOT_SID = "00000000-0000-4000-8000-00000000b07a"
+HUMAN_SID = "00000000-0000-4000-8000-0000000000aa"
+BOT_PROMPT = "CLIENT: hello, is my order ready?"
 HUMAN_PROMPT = "почини журнал пульта"
 
 
