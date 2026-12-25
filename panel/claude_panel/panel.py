@@ -201,7 +201,7 @@ class Panel:
         self.dropped_told = set()
         self.delivered_told = set()
         self.unsynced_due = []        # факты летописи без [x] старше срока — отдать аудитору на сверку
-        self.unsynced_asked = set(self.state.get("unsynced_asked") or [])
+        self.unsynced_asked = dict.fromkeys(self.state.get("unsynced_asked") or [])  # по порядку: забываем самые старые
         self.reaped_new = 0
         self.last_reap = 0
         self.live_marked = {}         # sid → (pid, procStart): маркер уже стоит
@@ -1169,7 +1169,7 @@ class Panel:
         self.last_digest = board["digest"]
         self.state["last_tick_at"] = now
         self.state["last_digest"] = self.last_digest
-        self.state["unsynced_asked"] = sorted(self.unsynced_asked)[-300:]
+        self.state["unsynced_asked"] = list(self.unsynced_asked)[-300:]
         C.save_state(self.state)
 
     def auditor_stuck(self):
@@ -1200,7 +1200,7 @@ class Panel:
                 extra["reviews"] = J.take_reviews(self.cfg, self.jcfg["review_per_tick"])
             if self.unsynced_due:
                 extra["unsynced"] = self.unsynced_due[:6]
-                self.unsynced_asked.update(i for i, _ in self.unsynced_due[:6])
+                self.unsynced_asked.update(dict.fromkeys(i for i, _ in self.unsynced_due[:6]))
                 self.unsynced_due = self.unsynced_due[6:]
             if self.dropped_new:
                 extra["dropped"] = list(self.dropped_new)

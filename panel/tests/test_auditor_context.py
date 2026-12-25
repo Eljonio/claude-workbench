@@ -81,6 +81,15 @@ class Context(unittest.TestCase):
     def test_can_be_switched_off(self):
         self.assertEqual(self.step(self.panel(self.file(150000), ctx_max_k=0)), ["тик"])
 
+    def test_forgets_the_oldest_reminders(self):
+        """О каких фактах летописи уже напомнили — список на 300 штук. Лишними выпадают самые старые, а не первые по алфавиту:
+        иначе про одни и те же факты напоминание шло бы снова и снова."""
+        fake = self.panel(self.file(30000))
+        fake.unsynced_asked = dict.fromkeys([f"z{n}" for n in range(300)] + ["a-new"])
+        self.step(fake)
+        kept = fake.state["unsynced_asked"]
+        self.assertEqual((len(kept), kept[0], kept[-1]), (300, "z1", "a-new"))
+
     def test_first_check_is_never_skipped(self):
         """Контекст велик с самого старта (например, extra_args: ["--continue"]): перезапускать до первой проверки нельзя —
         так пульт перезапускал бы аудитора без конца."""

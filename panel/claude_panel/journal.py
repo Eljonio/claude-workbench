@@ -1083,9 +1083,19 @@ def purge_bot_lines(cfg, archive=False, dry=False):
 
 
 # ------------------------------------------------------------------ замечания аудитора: возраст и «без повторов»
+_TIME_IN_TEXT = re.compile(r"\d{1,2}:\d\d|\d+(?:[.,]\d+)?\s*(?:сек(?:унд\w*)?|мин(?:ут\w*)?|ч|час(?:а|ов)?|д|день|дн(?:я|ей)?|"
+                           r"s|sec(?:ond)?s?|min(?:ute)?s?|h|hrs?|hours?|d|days?)\b", re.I)
+
+
 def audit_key(item):
-    """Ключ замечания: id + отпечаток текста. Тот же id с новым текстом — уже другое замечание."""
-    return f"{item.get('id') or ''}|{hashlib.sha1(str(item.get('text') or '').encode()).hexdigest()[:6]}"
+    """Ключ замечания: id + отпечаток текста. Тот же id с новым текстом — уже другое замечание. Время в тексте не в счёт
+    («ждёт 26 мин» → «ждёт 33 мин» — то же самое), а напоминание про факт летописи (mem-<id>) одно, как его ни перепиши:
+    без этого на 34 факта вышло 96 вариантов текста, и каждый показывался заново и жил ещё час."""
+    iid = str(item.get("id") or "")
+    if iid.startswith("mem-"):
+        return iid
+    text = " ".join(_TIME_IN_TEXT.sub("", str(item.get("text") or "")).split())
+    return f"{iid}|{hashlib.sha1(text.encode()).hexdigest()[:6]}"
 
 
 def item_first_ts(item, updated=None, now=None):
