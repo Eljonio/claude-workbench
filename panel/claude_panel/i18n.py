@@ -292,14 +292,16 @@ EN = {
     "переменные окружения в команде запрещены": "environment variables in the command are not allowed",
     "«{prog}» не входит в список команд только для чтения": "“{prog}” is not on the list of read-only commands",
     "find только для поиска, без -exec/-delete": "find is for searching only, no -exec/-delete",
-    "sort -o пишет в файл": "sort -o writes to a file",
+    "{prog} {flag} пишет в файл или запускает программу": "{prog} {flag} writes a file or runs a program",
     "Пульт: запрещено аудитору — {reason}.\n": "Panel: not allowed for the auditor — {reason}.\n",
     "не разобрал команду": "could not parse the command",
     "git {a} — только чтение (log/status/show/diff/…)":
         "git {a} — only read-only git is allowed (log/status/show/diff/…)",
-    "git branch/tag/remote — только просмотр": "git branch/tag/remote — listing only",
-    "git --output пишет в файл, --ext-diff и --textconv запускают программы":
-        "git --output writes a file, --ext-diff and --textconv run programs",
+    "git branch/tag/remote/reflog — только просмотр": "git branch/tag/remote/reflog — listing only",
+    "git --output пишет в файл, --ext-diff, --textconv и --filters запускают программы":
+        "git --output writes a file, --ext-diff, --textconv and --filters run programs",
+    "переменные, скобки и шаблоны в скрытых именах запрещены — напиши путь целиком, шаблон поиска возьми в кавычки":
+        "no variables, brackets or wildcards in hidden names — write the path in full, quote search patterns",
     "Пульт: не разобрал запрос инструмента — запрещено.\n": "Panel: could not parse the tool request — denied.\n",
     "git -c запрещён": "git -c is not allowed",
     "процесс умер без SessionEnd": "the process died without SessionEnd",
