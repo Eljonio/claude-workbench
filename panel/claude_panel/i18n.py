@@ -298,6 +298,8 @@ EN = {
     "git {a} — только чтение (log/status/show/diff/…)":
         "git {a} — only read-only git is allowed (log/status/show/diff/…)",
     "git branch/tag/remote — только просмотр": "git branch/tag/remote — listing only",
+    "git --output пишет в файл, --ext-diff и --textconv запускают программы":
+        "git --output writes a file, --ext-diff and --textconv run programs",
     "Пульт: не разобрал запрос инструмента — запрещено.\n": "Panel: could not parse the tool request — denied.\n",
     "git -c запрещён": "git -c is not allowed",
     "процесс умер без SessionEnd": "the process died without SessionEnd",

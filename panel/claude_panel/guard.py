@@ -14,8 +14,8 @@ import sys
 from . import config as C
 from .i18n import tr
 
-SECRET_RE = re.compile(r"(^|/)(\.env(\.[^/]*)?|\.secrets|\.ssh|\.credentials\.json|credentials|vault\.age|id_rsa|id_ed25519|"
-                       r"\.netrc|\.pgpass|settings\.local\.json)(/|$|\s|\"|')", re.I)
+SECRET_RE = re.compile(r"(^|[/\s\"'=])([\w.\-]*\.env(\.[^/\s]*)?|\.secrets|\.ssh|\.credentials\.json|credentials|vault\.age|id_rsa|id_ed25519|"
+                       r"\.netrc|\.pgpass|settings\.local\.json|\.bash_history|environ)(/|$|\s|\"|')", re.I)
 READ_CMDS = {"ls", "cat", "head", "tail", "grep", "egrep", "rg", "wc", "stat", "find", "du", "date", "file", "sort",
              "cut", "tr", "jq", "basename", "dirname", "realpath", "readlink", "pwd", "echo", "true", "diff",
              "column", "nl", "tac", "zcat"}
@@ -69,6 +69,8 @@ def check_bash(cmd):
                 args = args[2:] if args[0] in ("-C", "--git-dir", "--work-tree") else args[1:]
             if not args or args[0] not in GIT_READ:
                 return tr("git {a} — только чтение (log/status/show/diff/…)", a=args[0] if args else '')
+            if any(a.split("=", 1)[0] in ("--output", "--ext-diff", "--textconv") for a in args[1:]):
+                return tr("git --output пишет в файл, --ext-diff и --textconv запускают программы")
             if args[0] in ("branch", "tag", "remote") and any(a.startswith("-") and a not in ("-a", "-v", "-vv", "-r", "--list", "-l") for a in args[1:]):
                 return tr("git branch/tag/remote — только просмотр")
             continue
