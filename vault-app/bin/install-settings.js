@@ -31,23 +31,26 @@ if (fs.existsSync(settingsPath)) {
 }
 
 const bin = s => fwd(path.join(kitDir, 'vault-app', 'bin', s));
-const cmd = (script, arg) => `node "${bin(script)}" ${arg}`;
+const cmd = (script, arg = '') => `node "${bin(script)}" ${arg}`.trimEnd();
 const norm = h => (typeof h.command === 'string' ? h.command.replace(/\\/g, '/') : '');
 const VAULT_HOOK = h => norm(h).includes('/vault-app/bin/');
 const PANEL_HOOK = h => norm(h).includes('/panel/bin/claude-panel');
 
 settings.autoMemoryDirectory = fwd(vaultDir);
 settings.hooks = settings.hooks || {};
-function put(event, hook, ours = VAULT_HOOK) {
+function put(event, hooks, ours = VAULT_HOOK) {
   const groups = (settings.hooks[event] || [])
     .map(g => ({ ...g, hooks: (g.hooks || []).filter(h => !ours(h)) }))
     .filter(g => g.hooks.length);
-  groups.push({ hooks: [{ type: 'command', ...hook }] });
+  groups.push({ hooks: [].concat(hooks).map(h => ({ type: 'command', ...h })) });
   settings.hooks[event] = groups;
 }
 put('SessionStart', { command: cmd('vaultctl.js', 'hook-start'), timeout: 20, statusMessage: 'Vault: starting' });
 put('SessionEnd', { command: cmd('vaultctl.js', 'hook-stop'), timeout: 10 });
-put('UserPromptSubmit', { command: cmd('vault-recall', '--hook'), timeout: 5 });
+const guard = { command: cmd('compact-guard'), timeout: 5 };
+put('UserPromptSubmit', [{ command: cmd('vault-recall', '--hook'), timeout: 5 }, guard]);
+put('PostToolBatch', guard);
+put('Stop', { command: cmd('action-log', '--hook'), timeout: 5 });
 if (withPanel) {
   const panel = arg => `"${fwd(path.join(kitDir, 'panel', 'bin', 'claude-panel'))}" ${arg}`;
   put('SessionStart', { command: panel('hook-start'), timeout: 10 }, PANEL_HOOK);

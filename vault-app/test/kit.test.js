@@ -27,7 +27,8 @@ test('install-settings: hooks + autoMemoryDirectory, foreign hooks and keys kept
   assert.equal(s.autoMemoryDirectory, vault.replace(/\\/g, '/'));
   const cmds = ev => s.hooks[ev].flatMap(g => g.hooks.map(h => h.command));
   assert.deepEqual(cmds('SessionStart').filter(c => c === foreign.command), [foreign.command], 'foreign hook kept once');
-  for (const [ev, needle] of [['SessionStart', 'vaultctl.js" hook-start'], ['SessionEnd', 'vaultctl.js" hook-stop'], ['UserPromptSubmit', 'vault-recall" --hook']])
+  for (const [ev, needle] of [['SessionStart', 'vaultctl.js" hook-start'], ['SessionEnd', 'vaultctl.js" hook-stop'], ['UserPromptSubmit', 'vault-recall" --hook'],
+    ['UserPromptSubmit', 'compact-guard"'], ['PostToolBatch', 'compact-guard"'], ['Stop', 'action-log" --hook']])
     assert.equal(cmds(ev).filter(c => c.includes(needle)).length, 1, `${ev}: exactly one kit hook after two runs`);
   assert.ok(fs.readdirSync(path.dirname(settings)).some(f => f.startsWith('settings.json.bak-')), 'backup written');
 });
@@ -42,7 +43,7 @@ test('install-settings --panel: panel hooks added once, a later run without --pa
   const cmds = ev => s.hooks[ev].flatMap(g => g.hooks.map(h => h.command));
   for (const [ev, arg] of [['SessionStart', 'hook-start'], ['SessionEnd', 'hook-stop'], ['UserPromptSubmit', 'hook-prompt']]) {
     assert.equal(cmds(ev).filter(c => c.includes('/panel/bin/claude-panel" ' + arg)).length, 1, `${ev}: one panel hook`);
-    assert.equal(cmds(ev).filter(c => c.includes('/vault-app/bin/')).length, 1, `${ev}: one vault hook`);
+    assert.equal(cmds(ev).filter(c => c.includes('/vault-app/bin/')).length, ev === 'UserPromptSubmit' ? 2 : 1, `${ev}: vault hooks once`);
   }
 });
 
