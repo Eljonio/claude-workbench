@@ -1,11 +1,11 @@
 """Журнал сессий и летопись фактов — без ИИ и без сети.
 
-journal_sessions.md — строка на сессию: когда закончилась, «закрыта» / «оборвалась», тема (как в пульте), последний
-    запрос пользователя (≤200 знаков, секреты вычищены), что осталось незакрытым. Пишут:
-      * хук SessionEnd (`claude-panel hook-stop`) — «закрыта»;
-      * хук SessionStart и пульт — «оборвалась»: маркер сессии есть, а процесс умер без SessionEnd (перезагрузка, kill,
-        закрытое окно). Маркеры живых сессий лежат в ~/.local/state/claude-panel/live/ — переживают перезагрузку.
-    Оборвавшиеся ставятся в очередь (~/.local/state/claude-panel/review-queue/) — на ближайшем тике аудитор их разбирает.
+journal_sessions.md — строка на сессию: когда закончилась, «закрыта» / «закрыто окно» / «оборвалась», тема (как в пульте),
+    последний запрос пользователя (≤200 знаков, секреты вычищены), что осталось незакрытым. Пишут:
+      * хук SessionEnd (`claude-panel hook-stop`) — «закрыта» (вышли сами) или «закрыто окно» (закрыли окно терминала);
+      * хук SessionStart и пульт — «оборвалась»: маркер сессии есть, а процесс умер без SessionEnd (перезагрузка, kill).
+        Маркеры живых сессий лежат в ~/.local/state/claude-panel/live/ — переживают перезагрузку.
+    Два последних вида ставятся в очередь (~/.local/state/claude-panel/review-queue/) — на ближайшем тике аудитор их разбирает.
 journal_auto.md — летопись фактов, меняющих состояние (выкачено, подано, оплачено, решение пользователя, агент сдал, пользователь сам
     что-то сделал). Факты выписывает аудитор в audit.json["facts"], а дописывает сюда пульт: только в конец, без секретов,
     без повторов. «[ ]» — ещё не перенесено в стол агента / project_open_tasks; основная сессия переносит и ставит «[x]».
@@ -354,17 +354,17 @@ def _locked(name):
 
 SESSIONS_HEAD = """---
 name: journal_sessions
-description: "Журнал сессий Claude — строка на сессию: когда закончилась, закрыта или оборвалась, тема, последний запрос пользователя, что осталось незакрытым. Пишет пульт сам (хук SessionEnd + поиск оборвавшихся), без ИИ"
+description: "Журнал сессий Claude — строка на сессию: когда закончилась, закрыта, закрыто окно или оборвалась, тема, последний запрос пользователя, что осталось незакрытым. Пишет пульт сам (хук SessionEnd + поиск оборвавшихся), без ИИ"
 metadata:
   type: project
 ---
 
 # Журнал сессий Claude
 
-Пишет пульт ([[project_claude_panel]]) сам — руками не править. Строка на сессию, новые внизу; сессию открыли снова и
+Пишет пульт сам — руками не править. Строка на сессию, новые внизу; сессию открыли снова и
 закрыли — её строка переезжает вниз. Больше {max_kb} КБ — старое уезжает в `~/claude-vault/.archive/journals/journal_sessions-ГГГГ-ММ.md`.
-**закрыта** — пользователь вышел сам (SessionEnd); **оборвалась** — процесс умер без SessionEnd (перезагрузка, kill, закрыли окно),
-такие сессии аудитор разбирает и пишет незакрытое в [[journal_auto]]; ⏳ — что осталось незакрытым.
+**закрыта** — пользователь вышел сам (/exit, Ctrl+D); **закрыто окно** — закрыли окно терминала; **оборвалась** — процесс умер
+без SessionEnd (перезагрузка, kill). Два последних вида аудитор разбирает и пишет незакрытое в [[journal_auto]]; ⏳ — что осталось незакрытым.
 Вернуть сессию: `claude --resume <id>` в той же папке (папка указана, если не `~`).
 
 <!-- строки ниже пишет пульт -->
@@ -379,7 +379,7 @@ metadata:
 
 # Летопись (авто)
 
-Факты выписывает аудитор пульта ([[project_claude_panel]]) из реплик всех сессий и из оборвавшихся сессий
+Факты выписывает аудитор пульта из реплик всех сессий и из оборвавшихся сессий
 ([[journal_sessions]]); пульт дописывает их сюда — только в конец, с датой, без секретов и повторов.
 Это страховка, а не память: основная сессия переносит факт в стол агента / [[project_open_tasks]] и ставит `[x]`.
 `[ ]` дольше {unsynced} мин — аудитор сверяет со столами и поднимает замечание. Больше {max_kb} КБ — старое уезжает
@@ -391,7 +391,7 @@ metadata:
 
 SESSIONS_HEAD_EN = """---
 name: journal_sessions
-description: "Claude session journal — one line per session: when it ended, closed or interrupted, the topic, the user's last request, what was left open. Written by the panel itself (SessionEnd hook + search for interrupted sessions), no AI"
+description: "Claude session journal — one line per session: when it ended, closed, window closed or interrupted, the topic, the user's last request, what was left open. Written by the panel itself (SessionEnd hook + search for interrupted sessions), no AI"
 metadata:
   type: project
 ---
@@ -401,8 +401,9 @@ metadata:
 Written by the panel itself — do not edit by hand. One line per session, newest at the bottom; when a session is
 reopened and closed again, its line moves down. Above {max_kb} KB the oldest lines move to the journal archive folder
 (`journal_sessions-YYYY-MM.md`).
-**closed** — the user quit (SessionEnd); **interrupted** — the process died without SessionEnd (reboot, kill, window
-closed); the auditor reviews such sessions and writes what was left open to [[journal_auto]]; ⏳ — what was left open.
+**closed** — the user quit (/exit, Ctrl+D); **window closed** — the terminal window was closed; **interrupted** — the
+process died without SessionEnd (reboot, kill). The auditor reviews the last two kinds and writes what was left open to
+[[journal_auto]]; ⏳ — what was left open.
 To get a session back: `claude --resume <id>` in the same folder (the folder is shown unless it is `~`).
 
 <!-- lines below are written by the panel -->
@@ -702,7 +703,7 @@ def record_orphan(cfg, m, reason=None):
 
 
 def reap(cfg, skip_sids=()):
-    """Найти сессии, умершие без SessionEnd (перезагрузка, kill, закрытое окно). Вернёт строки журнала."""
+    """Найти сессии, умершие без SessionEnd (перезагрузка, kill). Вернёт строки журнала."""
     out = []
     _clean_ended()
     try:
@@ -759,7 +760,7 @@ NORMAL_END = {"prompt_input_exit", "clear", "logout", "resume", "bypass_permissi
 
 
 def on_session_end(data):
-    """SessionEnd: строка «закрыта» в журнал, маркер снять. Быстро, без сети и ИИ."""
+    """SessionEnd: строка «закрыта» или «закрыто окно» в журнал, маркер снять. Быстро, без сети и ИИ."""
     cfg = C.load_config()
     if not cfg["journal"].get("enabled", True):
         return
@@ -786,7 +787,7 @@ def on_session_end(data):
     reason = data.get("reason") or ""
     normal = reason in NORMAL_END
     status = (tr("закрыта") + {"clear": " (/clear)", "logout": " (logout)", "resume": " (/resume)"}.get(reason, "")
-              if normal else tr("оборвалась (окно закрыто или сигнал, SessionEnd: {a})", a=reason or '?'))
+              if normal else tr("закрыто окно") + ("" if reason in ("", "other") else f" ({reason})"))
     rec = dict(rec)
     rec.setdefault("cwd", data.get("cwd"))
     if marker and marker.get("title") and not rec.get("name"):

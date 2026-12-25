@@ -302,7 +302,7 @@ EN = {
     "git -c запрещён": "git -c is not allowed",
     "процесс умер без SessionEnd": "the process died without SessionEnd",
     "оборвалась": "interrupted",
-    "оборвалась (окно закрыто или сигнал, SessionEnd: {a})": "interrupted (window closed or signal, SessionEnd: {a})",
+    "закрыто окно": "window closed",
     "# Оборвавшаяся сессия «{a}» [{b}]": "# Interrupted session “{a}” [{b}]",
     "Конец: {a:%Y-%m-%d %H:%M} · {b}": "Ended: {a:%Y-%m-%d %H:%M} · {b}",
     "Переписка: {tp} (хвост {a} КБ разобран ниже)": "Transcript: {tp} (the last {a} KB are digested below)",

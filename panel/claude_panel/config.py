@@ -30,7 +30,7 @@ HOOK_SEEN = os.path.join(RUN_DIR, "hook-delivered.json")  # что хук уже
 STATE_DIR = _DIRS["state"]
 LIVE_DIR = os.path.join(STATE_DIR, "live")              # <sid>.json — сессия открыта (SessionStart / пульт видел живой)
 TERMINAL_FILE = os.path.join(STATE_DIR, "terminal.json")  # в каком терминале открывали Claude Code — вид берём оттуда
-QUEUE_DIR = os.path.join(STATE_DIR, "review-queue")     # <sid>.json — оборвалась, аудитор ещё не разобрал
+QUEUE_DIR = os.path.join(STATE_DIR, "review-queue")     # <sid>.json — оборвалась или закрыли окно, аудитор ещё не разобрал
 
 CONFIG_DIR = _DIRS["config"]
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")

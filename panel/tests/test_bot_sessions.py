@@ -167,8 +167,25 @@ class Hooks(Base):
         os.environ["CLAUDE_CODE_ENTRYPOINT"] = "cli"
         J.on_session_end({"session_id": HUMAN_SID, "cwd": self.home, "transcript_path": self.human_tp,
                           "reason": "other"})
-        self.assertIn("оборвалась (окно закрыто", self.journal())
+        self.assertIn("закрыто окно", self.journal())
         self.assertEqual(self.queued(), [HUMAN_SID])
+
+    def test_unknown_end_reason_is_shown(self):
+        """Незнакомая причина SessionEnd видна в строке; «other» и пустая ничего не говорят — их не пишем."""
+        self.pid = os.getpid()
+        self.registry(self.pid, "cli", self.home)
+        os.environ["CLAUDE_CODE_ENTRYPOINT"] = "cli"
+        for reason, shown in (("other", "закрыто окно · «"), ("", "закрыто окно · «"), ("crash", "закрыто окно (crash) · «")):
+            J.on_session_end({"session_id": HUMAN_SID, "cwd": self.home, "transcript_path": self.human_tp, "reason": reason})
+            self.assertIn(shown, self.journal(), reason)
+
+    def test_head_explains_every_kind(self):
+        """Шапка нового журнала объясняет те же слова, что стоят в строках, — на обоих языках."""
+        self.addCleanup(i18n.set_lang, "ru")
+        for lang, head in (("ru", J.SESSIONS_HEAD), ("en", J.SESSIONS_HEAD_EN)):
+            i18n.set_lang(lang)
+            for kind in ("закрыта", "закрыто окно", "оборвалась"):
+                self.assertIn(f"**{i18n.tr(kind)}**", head)
 
     def test_end_human_closed_not_queued(self):
         self.pid = os.getpid()

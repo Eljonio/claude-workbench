@@ -14,7 +14,7 @@ risky steps, panel warnings and a condensed summary of the sessions. More data i
 - `{DELTA_TXT}` — new messages from the user and Claude and agent reports since the last tick (secrets already removed), with the
   last lines of the fact log at the end; the tick tells you when this file exists;
 - `{REVIEW_DIR}/<sid8>.txt` — a digest of the tail of an interrupted session (reboot, kill); the tick names the files;
-- `{JOURNAL_SESSIONS}` — the session journal (closed / interrupted, topic, last request, what was left open); read when needed.
+- `{JOURNAL_SESSIONS}` — the session journal (closed / window closed / interrupted, topic, last request, what was left open); read when needed.
 
 You may read these files, the notes and task lists in `{VAULT_PROJECT}` (only grep by keywords) and, on a concrete suspicion, the tail of a session transcript
 `~/.claude/projects/<slug>/<sessionId>.jsonl` — `tail -c 150000 <file>` or Read with offset/limit, **never the whole file** (they can be 15+ MB).
