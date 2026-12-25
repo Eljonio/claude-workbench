@@ -1,5 +1,6 @@
 """Что пульт показывает — словами и числами, без привязки к оболочке. Этим пользуются и окно GTK (panel.py),
 и версия в терминале (tui.py): значки состояний, строка сессии, шапка, подписи аудитора."""
+import time
 from datetime import datetime
 
 from .collector import AGENT_WORDS, cut, fmt_dur, short_path, status_word
@@ -74,12 +75,23 @@ def audit_meta(on, n, updated_hm, checked):
     return tr("замечаний нет") if checked else tr("ещё не проверял")
 
 
+def when_short(ts, now=None):
+    """ЧЧ:ММ, а не сегодня — с датой: иначе «проверка 01:53» трёхдневной давности читается как сегодняшняя."""
+    d = datetime.fromtimestamp(ts)
+    if d.date() == datetime.fromtimestamp(now or time.time()).date():
+        return f"{d:%H:%M}"
+    return tr("{d:%d.%m %H:%M}", d=d)
+
+
+def with_last_check(text, last_tick_at):
+    return text + tr(" · проверка {when}", when=when_short(last_tick_at)) if last_tick_at else text
+
+
 def auditor_status(status, last_tick_at, queued):
     """Что сейчас делает аудитор (по файлу его сессии) + когда была проверка и сколько событий ждут."""
     text = {"idle": tr("ждёт"), "busy": tr("проверяет…"), "waiting": tr("ждёт ответа в диалоге"),
             None: tr("запускается…")}.get(status, status)
-    if last_tick_at:
-        text += tr(" · проверка {when}", when=f"{datetime.fromtimestamp(last_tick_at):%H:%M}")
+    text = with_last_check(text, last_tick_at)
     if queued:
         text += tr(" · событий в очереди: {n}", n=queued)
     return text

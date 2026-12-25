@@ -180,7 +180,9 @@ class Panel:
         # аудитор
         self.auditor_pid = None
         self.auditor_started = 0
+        self.auditor_seen_at = 0      # когда его сессия Claude Code последний раз была в сводке
         self.auditor_alive = False
+        self.stuck_told = False       # про незапустившегося аудитора уже сказали (один раз за запуск)
         self.pending_events = []
         self.first_event_at = None
         self.manual_tick = False
@@ -1011,6 +1013,7 @@ class Panel:
         log(tr("старт аудитора:"), " ".join(argv))
         self.auditor_started = time.time()
         self.auditor_alive = True
+        self.stuck_told = False
         self.trust_seen_at = None
         self.trust_answered = False
         cwd = os.path.expanduser(self.acfg.get("cwd") or "~")
@@ -1117,6 +1120,11 @@ class Panel:
         if not self.auditor_alive or not C.auditor_enabled(self.cfg):
             return
         st = (a or {}).get("status") if a and a.get("pid") == self.auditor_pid else None
+        if st is not None:
+            self.auditor_seen_at = now
+        elif now - max(self.auditor_started, self.auditor_seen_at) > self.acfg["start_timeout_s"]:
+            self.auditor_stuck()
+            return
         tick_s = self.acfg["tick_min"] * 60
         self.aud_status.set_text(V.auditor_status(st, self.last_tick_at, len(self.pending_events)))
         if st != "idle" or now - self.sent_at < 15:
@@ -1152,6 +1160,22 @@ class Panel:
         self.state["last_digest"] = self.last_digest
         self.state["unsynced_asked"] = sorted(self.unsynced_asked)[-300:]
         C.save_state(self.state)
+
+    def auditor_stuck(self):
+        """Процесс аудитора живёт, а сессии Claude Code у него нет: он стоит на незнакомом вопросе. Без этой проверки
+        пульт бессрочно писал «запускается…», и аудитор молчал днями. Пульт часто скрыт — поэтому ещё и уведомление."""
+        text = V.with_last_check(tr("не запустился — ждёт ответа в своём окне"), self.last_tick_at)
+        self.aud_status.set_text(text)
+        if self.stuck_told:
+            return
+        self.stuck_told = True
+        log(tr("аудитор:"), text)
+        try:
+            subprocess.Popen(["notify-send", "-a", "claude-panel", tr("Аудитор сессий Claude не запустился"),
+                              tr("Открой пульт и ответь в окне аудитора внизу.")],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass  # notify-send не установлен — остаются строка в пульте и лог
 
     def tick_extra(self, board, since, now, queued):
         """Летопись в тике: дельта реплик, оборвавшиеся сессии, факты без [x], снятые и уже показанные замечания."""
