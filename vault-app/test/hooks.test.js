@@ -1,0 +1,74 @@
+'use strict';
+// хуки: сбой снимка и подсказки виден на старте следующей сессии, снимки не мешают друг другу
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { spawn, spawnSync } = require('child_process');
+const { tmpVault, tmpDir } = require('./helpers');
+
+const BIN = path.join(__dirname, '..', 'bin');
+const dir = tmpVault(), run = tmpDir('vr-');
+const env = {
+  ...process.env, VAULT_DIR: dir, SKILLS_DIR: tmpDir('vs-'), VAULT_RUN_DIR: run, VAULT_LOG: path.join(run, 'server.log'),
+  VAULT_PORT: String(5300 + Math.floor(Math.random() * 300)), XDG_STATE_HOME: tmpDir('vst-'),
+};
+const node = (script, args = [], input = '') => spawnSync(process.execPath, [path.join(BIN, script), ...args], { env, input, encoding: 'utf8' });
+const ctl = cmd => node('vaultctl.js', [cmd], '{"session_id":"t1"}');
+const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+test.after(() => ctl('kill'));
+
+test('память без git: старт молчит — это выбор, а не сбой', () => {
+  assert.equal(ctl('hook-start').stdout, '');
+});
+
+test('снимок: сбой — код 1 и строка на следующем старте; починили — снова тишина', () => {
+  git('init', '-q');
+  assert.equal(ctl('hook-start').stdout, '');
+  assert.match(git('log', '--oneline').stdout, /правки вне сессии/);
+  const lock = path.join(dir, '.git', 'index.lock');
+  fs.writeFileSync(lock, '');
+  fs.appendFileSync(path.join(dir, 'project', 'desk_crm.md'), 'правка\n');
+  const r = node('vault-commit.js', ['x']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^vault-commit: .*index\.lock/);
+  ctl('hook-stop');
+  const out = JSON.parse(ctl('hook-start').stdout);
+  assert.match(out.systemMessage, /снимок памяти в git не записался: .*index\.lock/);
+  assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
+  assert.match(out.hookSpecificOutput.additionalContext, /index\.lock/);
+  // замок старше 10 минут остался от выключения — снимается сам
+  const old = new Date(Date.now() - 11 * 60e3);
+  fs.utimesSync(lock, old, old);
+  assert.equal(ctl('hook-start').stdout, '');
+  assert.equal(git('status', '--short').stdout, '');
+});
+
+test('снимки одновременно: ни один не падает; замок убитого снимка не мешает', async () => {
+  const turn = path.join(dir, '.git', 'vault-commit.pid');
+  const add = name => fs.appendFileSync(path.join(dir, 'project', name + '.md'), 'x\n');
+  const codes = await Promise.all([1, 2, 3, 4].map(i => new Promise(done => {
+    add('par_' + i);
+    spawn(process.execPath, [path.join(BIN, 'vault-commit.js'), 'п' + i], { env, stdio: 'ignore' }).on('exit', done);
+  })));
+  assert.deepEqual(codes, [0, 0, 0, 0]);
+  assert.equal(git('status', '--short').stdout, '');
+  assert.ok(!fs.existsSync(turn), 'очередь пуста');
+
+  fs.writeFileSync(turn, String(spawnSync(process.execPath, ['-e', '']).pid)); // процесс уже завершился
+  add('par_5');
+  assert.equal(node('vault-commit.js', ['после сбоя']).status, 0);
+  assert.equal(git('status', '--short').stdout, '');
+});
+
+test('битый facts.json: сообщение проходит, причина — на старте следующей сессии; слэш-команда её не стирает', () => {
+  const p = path.join(dir, 'facts', 'facts.json');
+  fs.writeFileSync(p, '{"facts": {обрыв');
+  const say = prompt => node('vault-recall', ['--hook'], JSON.stringify({ prompt }));
+  assert.equal(say('что по мобилке').status, 0);
+  say('/clear');
+  assert.match(JSON.parse(ctl('hook-start').stdout).systemMessage, /подсказка из памяти не работает/);
+  fs.rmSync(p);
+  say('что по мобилке');
+  assert.equal(ctl('hook-start').stdout, '');
+});
