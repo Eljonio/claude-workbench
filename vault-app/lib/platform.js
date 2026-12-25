@@ -9,8 +9,10 @@ const { spawn, spawnSync } = require('child_process');
 const IS_WIN = process.platform === 'win32';
 
 // Служебная папка сервера: pid, маркеры сессий, lock. На Windows — %TEMP%\vault-app.
+// У копии на другом порту папка своя: иначе `vaultctl kill` пробной установки гасит настоящий сервер.
 function runDir() {
-  return process.env.VAULT_RUN_DIR || path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), 'vault-app');
+  const port = String(process.env.VAULT_PORT || 4040);
+  return process.env.VAULT_RUN_DIR || path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), port === '4040' ? 'vault-app' : `vault-app-${port}`);
 }
 
 // Кто подтверждает факт из веба, если поле «кто» пустое: VAULT_USER (как в vault-app), VAULT_OWNER (ставит установщик)

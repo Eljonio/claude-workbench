@@ -31,9 +31,24 @@ test('verify: git_head на временном репо', async () => {
 test('verify: опасное и неизвестное отклоняется без запуска', async () => {
   assert.equal((await runCheck({ kind: 'rm_rf' })).ok, null);
   assert.match((await runCheck({ kind: 'ssh_grep', host: '-oProxyCommand=touch /tmp/x', file: 'a', pattern: 'b' })).error, /host/);
+  assert.equal((await runCheck({ kind: 'constructor' })).ok, null);
   assert.match((await runCheck({ kind: 'git_head', repo: '/tmp', ref: '--output=/tmp/x' })).error, /ref/);
   assert.match((await runCheck({ kind: 'http', url: 'file:///etc/passwd' })).error, /url/);
   assert.deepEqual(Object.keys(KINDS).sort(), ['file_grep', 'git_head', 'http', 'ssh_grep']);
+});
+
+test('verify: по ssh — только на серверы из VAULT_SSH_HOSTS, без неё ни на какие', async () => {
+  const dir = tmpVault(), saved = process.env.VAULT_SSH_HOSTS;
+  const check = host => ({ kind: 'ssh_grep', host, file: 'a', pattern: 'b' });
+  const refused = async host => /не в списке своих/.test((await runCheck(check(host))).error);
+  try {
+    delete process.env.VAULT_SSH_HOSTS;
+    assert.ok(await refused('prod'));
+    assert.throws(() => facts.set('x_check', { status: 'ok', check: JSON.stringify(check('prod')) }, { dir }), /VAULT_SSH_HOSTS/);
+    process.env.VAULT_SSH_HOSTS = ' prod, backup ,-oProxyCommand=x';
+    for (const host of ['other', 'root@prod', 'prod.example.com', '-oProxyCommand=x', '']) assert.ok(await refused(host), host);
+    assert.equal(facts.set('x_check', { status: 'ok', check: JSON.stringify(check('backup')) }, { dir }).check.host, 'backup');
+  } finally { if (saved === undefined) delete process.env.VAULT_SSH_HOSTS; else process.env.VAULT_SSH_HOSTS = saved; }
 });
 
 test('index --build: ≤ 10 КБ, блоки «Сейчас», столы, главные, правила', () => {
@@ -55,6 +70,15 @@ test('index --build: ≤ 10 КБ, блоки «Сейчас», столы, гл�
   assert.ok(!fs.existsSync(path.join(dir, 'MEMORY.md')), 'MEMORY.md не создаётся и не трогается');
 });
 
+test('loadCut: какие строки MEMORY.md Claude Code не загрузит (200 строк / 25 000 знаков)', () => {
+  const f = path.join(tmpDir('mi-'), 'MEMORY.md');
+  const put = lines => fs.writeFileSync(f, lines.join('\n') + '\n');
+  put(Array(200).fill('- строка')); assert.equal(memindex.loadCut(f), null);
+  put(Array(203).fill('- строка')); assert.deepEqual(memindex.loadCut(f), { from: 201, total: 203 });
+  put(Array(30).fill('я'.repeat(999))); assert.deepEqual(memindex.loadCut(f), { from: 26, total: 30 });
+  assert.equal(memindex.loadCut(f + '.нет'), null);
+});
+
 test('CLI: vault fact set/get/ls/log/ref/ok, секрет → код 1, без сервера', () => {
   const dir = tmpVault();
   const bin = path.join(__dirname, '..', 'bin', 'vault');
@@ -63,6 +87,9 @@ test('CLI: vault fact set/get/ls/log/ref/ok, секрет → код 1, без �
   let r = v('fact', 'set', 'app_review', 'title=App Review', 'status=подано, на проверке', 'src=скрин 20.10', 'note=desk_mobile', 'since=после 16.10');
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /заведён: ⏳ App Review/);
+  assert.doesNotMatch(r.stdout, /допиши/);
+  assert.match(v('fact', 'set', 'bare_one', 'status=done').stdout, /допиши.*title=.*status= словами, а не «done»/);
+  v('fact', 'rm', 'bare_one');
   r = v('fact', 'set', 'app_review', 'status=одобрено', 'src=кабинет', 'why=письмо');
   assert.match(r.stdout, /обновлён: ✅/);
   r = v('fact', 'get', 'app_rev');
@@ -84,4 +111,7 @@ test('CLI: vault fact set/get/ls/log/ref/ok, секрет → код 1, без �
   assert.match(r.stdout, /MEMORY\.next\.md/);
   r = v('verify', '--dry');
   assert.equal(r.status, 0);
+  r = v('verify', '--help'); // раньше незнакомый ключ молча запускал всю сверку
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /ничего не запускал/);
 });

@@ -34,12 +34,16 @@ jobs:
         run: |
           "$HOME/.local/bin/vault" issues
           "$HOME/.local/bin/vault" fact ls
+          "$HOME/.local/bin/action-log"
       - name: Commands answer after install (Windows)
         if: runner.os == 'Windows'
         shell: cmd
         run: |
           call "%USERPROFILE%\claude-workbench\bin\vault.cmd" issues
           call "%USERPROFILE%\claude-workbench\bin\vault.cmd" fact ls
+          call "%USERPROFILE%\claude-workbench\bin\action-log.cmd"
+      - name: Installed hooks answer
+        run: node vault-app/test/installed-hooks.js
   panel:
     runs-on: ${{ matrix.os }}
     strategy:

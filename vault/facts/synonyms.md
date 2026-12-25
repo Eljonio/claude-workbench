@@ -12,6 +12,8 @@ Last updated: **—**
 Line format: `- canonical, variant, variant → target, target`. Targets are optional: fact ids (`vault fact ls`) or note
 names; they get a strong boost when the concept appears in the prompt. Case and punctuation don't matter; word endings
 are stripped automatically, but short words (3 letters or fewer) only match whole, so list every form.
+Put `?` after a variant that has other meanings (`board?`, `team?`): on its own it brings nothing up, it only adds weight
+to other matches.
 Check an edit with `vault-recall --why "phrase"`.
 
 ## Examples (replace with your own)

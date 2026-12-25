@@ -14,7 +14,7 @@
 #   4. the skills (vault-memory and 7 method skills) -> %USERPROFILE%\.claude\skills\ (kept as is if present, unless -Force);
 #   5. the empty memory -> %USERPROFILE%\claude-vault (an EXISTING vault is never touched) + a local git repository;
 #   6. hooks and autoMemoryDirectory -> %USERPROFILE%\.claude\settings.json (other settings kept, old file -> .bak);
-#   7. %USERPROFILE%\claude-workbench\bin -> user PATH (commands vault, vault-recall, vault-commit, vaultctl);
+#   7. %USERPROFILE%\claude-workbench\bin -> user PATH (commands vault, vault-recall, vault-commit, vaultctl, action-log);
 #   8. starts the memory server once to check it, then stops it.
 #
 # This file is ASCII on purpose: Windows PowerShell 5.1 reads a UTF-8 file without BOM as the ANSI code page.
@@ -102,7 +102,7 @@ if (Test-Path $VaultDir) {
 # 6. settings.json
 & node (Join-Path $KitHome 'vault-app\bin\install-settings.js') (Join-Path $ClaudeDir 'settings.json') $KitHome $VaultDir
 if ($LASTEXITCODE -ne 0) { Fail 'settings.json not updated (see the message above).' }
-Ok 'hooks: SessionStart / SessionEnd (vault) + UserPromptSubmit (vault-recall)'
+Ok 'hooks: SessionStart / SessionEnd (vault), UserPromptSubmit (vault-recall, compact-guard), PostToolBatch (compact-guard), Stop (action-log)'
 
 # 7. PATH and owner name
 $binDir = Join-Path $KitHome 'bin'

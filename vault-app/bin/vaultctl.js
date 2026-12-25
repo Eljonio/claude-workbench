@@ -14,14 +14,17 @@
 'use strict';
 const path = require('path');
 const fs = require('fs');
-const { spawn } = require('child_process');
+const os = require('os');
+const { spawn, spawnSync } = require('child_process');
 const P = require(path.join(__dirname, '..', 'lib', 'platform.js'));
+const H = require(path.join(__dirname, '..', 'lib', 'hook.js'));
 
 const APP_DIR = path.join(__dirname, '..');
 const RUN_DIR = P.runDir();
 const PID_FILE = path.join(RUN_DIR, 'server.pid');
 const SESS_DIR = path.join(RUN_DIR, 'sessions');
 const LOCK = path.join(RUN_DIR, 'start.lock');
+const VAULT = process.env.VAULT_DIR || path.join(os.homedir(), 'claude-vault');
 const LOG = process.env.VAULT_LOG || path.join(APP_DIR, 'server.log'); // журнал запусков и хуков
 const PORT = process.env.VAULT_PORT || 4040;
 const URL = `http://127.0.0.1:${PORT}`;
@@ -91,29 +94,20 @@ async function stop(sid = 'manual') {
   });
 }
 
-function readStdin() {
-  return new Promise(resolve => {
-    if (process.stdin.isTTY) return resolve('');
-    let data = '';
-    const t = setTimeout(() => resolve(data), 2000);
-    process.stdin.setEncoding('utf8');
-    process.stdin.on('data', c => { data += c; });
-    process.stdin.on('end', () => { clearTimeout(t); resolve(data); });
-    process.stdin.on('error', () => { clearTimeout(t); resolve(data); });
-  });
-}
-
+// Снимок памяти: на входе подберёт правки, сделанные вне Claude (Obsidian и т.п.), на выходе — итог сессии.
+// Сбой сессию не роняет, но и не прячется: снимки могут не писаться неделями, и никто не узнает.
 function snapshot(msg) {
-  // снимок памяти: на входе подберёт правки, сделанные вне Claude (Obsidian и т.п.), на выходе — итог сессии
-  try {
-    require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'vault-commit.js'), msg],
-      { stdio: 'ignore', windowsHide: true, timeout: 8000 });
-  } catch {}
+  if (!fs.existsSync(path.join(VAULT, '.git'))) return H.worked('git'); // git у памяти не заведён — это выбор, а не сбой
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'vault-commit.js'), msg],
+    { encoding: 'utf8', stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true, timeout: 8000 });
+  if (r.status === 0) return H.worked('git');
+  const why = (r.stderr || '').split('\n').find(l => l.startsWith('vault-commit:'));
+  log(H.failed('git', 'снимок памяти в git не записался', why || r.error || `код ${r.status}`));
 }
 
 async function hook(kind) {
   let sid = '';
-  try { sid = JSON.parse(await readStdin() || '{}').session_id || ''; } catch {}
+  try { sid = JSON.parse(await H.readStdin() || '{}').session_id || ''; } catch {}
   sid = String(sid).replace(/[^\w.-]/g, '') || `hook-${process.ppid}`;
   if (kind === 'hook-start') {
     await start(sid);
@@ -122,6 +116,8 @@ async function hook(kind) {
     fs.writeFileSync(path.join(SESS_DIR, sid), cpid ? String(cpid) : '');
     snapshot('память: правки вне сессии');
     log(`hook-start sid=${sid} claude_pid=${cpid || '?'}`);
+    const broken = H.report(); // непочиненный сбой хука; починилось — строка пропала сама
+    if (broken) console.log(broken);
   } else {
     log(`hook-stop sid=${sid}`);
     snapshot(`память: итог сессии ${sid}`);
@@ -135,7 +131,7 @@ async function hook(kind) {
     switch (cmd) {
       case 'start': console.log(await start(arg)); break;
       case 'stop': console.log(await stop(arg)); break;
-      case 'hook-start': case 'hook-stop': await hook(cmd); break; // хук ничего не печатает
+      case 'hook-start': case 'hook-stop': await hook(cmd); break; // печатает, только если что-то сломалось
       case 'kill':
         await killServer();
         for (const f of sessions()) { try { fs.unlinkSync(path.join(SESS_DIR, f)); } catch {} }

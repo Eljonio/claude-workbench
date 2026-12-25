@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const facts = require('../lib/facts');
 const { tmpVault, tmpDir, seed, FAKE } = require('./helpers');
 
@@ -58,6 +58,9 @@ test('защита: чужая страница не пишет и не чита
   // DNS rebinding: чужое имя указывает на 127.0.0.1
   assert.equal((await raw('GET', '/api/tree', { Host: 'evil.example:' + PORT })).status, 403);
   assert.equal((await raw('GET', '/', { Host: 'evil.example' })).status, 403);
+  // вложения: картинку или скрипт из памяти чужая страница не подключит
+  assert.equal((await raw('GET', '/file/' + note, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+  assert.equal((await raw('GET', '/file/' + note, { 'Sec-Fetch-Site': 'same-origin' })).status, 200);
 
   assert.equal((await j('/api/note?id=' + encodeURIComponent(note))).body.raw, before, 'заметка не изменилась');
 
@@ -109,6 +112,34 @@ test('GET /api/search: формы слов, синонимы и частичны
   assert.deepEqual(hit.missing, ['марсоход']);
 });
 
+test('поиск: журнал дня — после заметок, даже если совпал полнее', async () => {
+  const log = path.join(dir, 'logs', '2026-12', '2026-12-24.md');
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  fs.writeFileSync(log, '# Журнал\n\n### 10:00 · доставка, водитель и марсоход\n');
+  await j('/api/rebuild');
+  const bases = (await j('/api/search?q=' + encodeURIComponent('доставка марсоход'))).body.map(r => r.base);
+  assert.equal(bases[0], 'project_delivery_test');
+  assert.equal(bases.at(-1), '2026-12-24');
+});
+
+test('поиск: вместо строк из FACTS.md — сами факты с id', async () => {
+  const hit = (await j('/api/search?q=' + encodeURIComponent('долг хостинга'))).body.find(r => r.base === 'FACTS');
+  assert.match(hit.snippets[0].text, /^⛔ hosting_debt — не оплачен$/);
+  const lines = fs.readFileSync(path.join(dir, 'facts', 'FACTS.md'), 'utf8').split('\n');
+  assert.equal(lines[hit.snippets[0].line - 1], '### hosting_debt');
+});
+
+test('поиск читает изменённый файл сразу, удалённый из него пропадает', async () => {
+  const find = async q => (await j('/api/search?q=' + encodeURIComponent(q))).body.map(r => r.base);
+  const p = path.join(dir, 'project', 'project_cache_test.md');
+  await post('/api/create', { root: 'vault', folder: 'project', name: 'project_cache_test' });
+  assert.deepEqual(await find('баклажаны'), []);
+  fs.appendFileSync(p, 'баклажаны\n');
+  assert.deepEqual(await find('баклажаны'), ['project_cache_test']);
+  fs.rmSync(p);
+  assert.deepEqual(await find('баклажаны'), []);
+});
+
 test('через веб пишутся только заметки: .git, скрипты и служебные папки закрыты; скрипты в заметках не выполняются', async () => {
   fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.git', 'config'), '[core]\n');
@@ -120,4 +151,28 @@ test('через веб пишутся только заметки: .git, скр
   assert.equal((await post('/api/save', { id: note, content: '# ok\n' })).status, 200);
   assert.match((await fetch(BASE + '/')).headers.get('content-security-policy'), /script-src 'self';/);
   assert.equal((await fetch(BASE + '/file/' + note)).headers.get('content-security-policy'), 'sandbox');
+});
+
+test('CLI: vault find помечает частичное; issues и lint не ругают закрытое и журналы дня, показывают невлезшее и старое', () => {
+  const env = { ...process.env, VAULT_DIR: dir, VAULT_PORT: String(PORT) };
+  const vault = (...a) => spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'vault'), ...a], { env, encoding: 'utf8' }).stdout;
+  const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+  const long = 'слово '.repeat(400);
+  put('project/project_delivery_test.md', 'План доставки\n');
+  put('project/project_undated.md', `---\nname: project_undated\ndescription: x\n---\n${long}`);
+  put('project/project_dated.md', `---\nname: project_dated\ndescription: x\n---\n${long} решили 12.12`);
+  put('closed/project_old.md', `без шапки [[net_takoy]] ${long}`);
+  put('logs/2026-12/2026-12-25.md', `# Журнал\n${long.repeat(12)}`);
+  put('MEMORY.md', Array(203).fill('- строка').join('\n') + '\n');
+  facts.set('vacation', { title: 'Отпуск', state: 'wait', status: 'ждём ответа', checked: '2026-01-10' }, { dir });
+
+  assert.match(vault('find', 'доставка', 'марсоход'), /project_delivery_test.*\[частично — нет: марсоход\]/);
+  const issues = vault('issues');
+  assert.match(issues, /MEMORY\.md не влезает в загрузку: Claude не видит строки 201–203 \(3 шт\.\)/);
+  assert.match(issues, /vacation +\d+ дн {2}ждём ответа/);
+  assert.doesNotMatch(issues, /project_old|2026-12-25/);
+  const lint = vault('lint');
+  assert.match(lint, /Без единой даты в тексте: 1 заметок/);
+  assert.match(lint, /project_undated/);
+  assert.doesNotMatch(lint, /project_old|2026-12-25|MEMORY/);
 });

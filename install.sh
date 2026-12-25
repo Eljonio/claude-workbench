@@ -17,7 +17,7 @@
 #   4. the skills (vault-memory and 7 method skills) -> ~/.claude/skills/ (kept as is if present, unless --force);
 #   5. the empty memory -> ~/claude-vault (an EXISTING vault is never touched) + a local git repository;
 #   6. hooks and autoMemoryDirectory -> ~/.claude/settings.json (other settings kept, old file -> .bak-<date>);
-#   7. links vault, vault-recall, vaultctl, vault-commit into ~/.local/bin;
+#   7. links vault, vault-recall, vaultctl, vault-commit, action-log into ~/.local/bin;
 #   8. starts the memory server once to check it, then stops it.
 set -euo pipefail
 
@@ -102,7 +102,7 @@ fi
 # 6. settings.json
 PANEL_ARG=""; [ "$PANEL" = 1 ] && PANEL_ARG="--panel"
 node "$KIT/vault-app/bin/install-settings.js" "$CLAUDE_DIR/settings.json" "$KIT" "$VAULT" $PANEL_ARG || fail "settings.json not updated (see the message above)."
-ok "hooks: SessionStart / SessionEnd (vault) + UserPromptSubmit (vault-recall)"
+ok "hooks: SessionStart / SessionEnd (vault), UserPromptSubmit (vault-recall, compact-guard), PostToolBatch (compact-guard), Stop (action-log)"
 [ "$PANEL" = 1 ] && ok "hooks: session panel (hook-start / hook-stop / hook-prompt)"
 
 # 7. commands
@@ -111,6 +111,7 @@ ln -sf "$KIT/vault-app/bin/vault"            "$BIN_DIR/vault"
 ln -sf "$KIT/vault-app/bin/vault-recall"     "$BIN_DIR/vault-recall"
 ln -sf "$KIT/vault-app/bin/vaultctl.js"      "$BIN_DIR/vaultctl"
 ln -sf "$KIT/vault-app/bin/vault-commit.js"  "$BIN_DIR/vault-commit"
+ln -sf "$KIT/vault-app/bin/action-log"       "$BIN_DIR/action-log"
 if [ "$PANEL" = 1 ]; then
   ln -sf "$KIT/panel/bin/claude-panel" "$BIN_DIR/claude-panel"
   if [ "$(uname -s)" != "Linux" ] || [ "${XDG_SESSION_TYPE:-x11}" = "wayland" ]; then
