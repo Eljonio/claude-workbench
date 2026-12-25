@@ -109,3 +109,12 @@ test('platform: Claude Code process detection, owner name override', () => {
   process.env.VAULT_USER = 'Alice';
   try { assert.equal(P.ownerName(), 'Alice'); } finally { if (saved === undefined) delete process.env.VAULT_USER; else process.env.VAULT_USER = saved; }
 });
+
+test('platform: a copy on another port gets its own run folder, so a trial install cannot stop the real server', () => {
+  const run = env => spawnSync(process.execPath, ['-e', `process.stdout.write(require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'platform.js'))}).runDir())`],
+    { env: { ...process.env, XDG_RUNTIME_DIR: 'rt', VAULT_RUN_DIR: '', VAULT_PORT: '', ...env }, encoding: 'utf8' }).stdout;
+  assert.equal(run({}), path.join('rt', 'vault-app'));
+  assert.equal(run({ VAULT_PORT: '4040' }), path.join('rt', 'vault-app'));
+  assert.equal(run({ VAULT_PORT: '4177' }), path.join('rt', 'vault-app-4177'));
+  assert.equal(run({ VAULT_PORT: '4177', VAULT_RUN_DIR: 'own' }), 'own');
+});
