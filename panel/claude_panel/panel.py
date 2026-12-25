@@ -1103,6 +1103,7 @@ class Panel:
     def restart_auditor(self):
         if not C.auditor_enabled(self.cfg):
             return
+        self.sent_at = time.time()  # прежний процесс ещё доживает со статусом «ждёт»: тик, посланный сейчас, пропал бы с ним
         if self.stop_auditor():
             GLib.timeout_add(1500, self.start_auditor)
         else:
@@ -1146,6 +1147,16 @@ class Panel:
             reason = tr("плановая проверка") if self.last_tick_at else tr("стартовая проверка")
         if not reason:
             return
+        # Каждая проверка заново читает весь контекст аудитора: за вечер он вырастал с 28 до 363 тыс. токенов, и поздний тик
+        # стоил вдесятеро дороже первого. Состояние живёт в audit.json и летописи, а не в чате, — чистый старт не мешает.
+        limit = (self.acfg.get("ctx_max_k") or 0) * 1000
+        if limit and self.sent_at > self.auditor_started:  # первую проверку новый аудитор получает всегда — иначе вечный перезапуск
+            ctx = A.context_tokens(self.collector.transcript_path(os.path.expanduser(self.acfg.get("cwd") or "~"),
+                                                                  a.get("sid") or ""))
+            if ctx > limit:
+                log(tr("аудитор: контекст {n} тыс. токенов — начинаю с чистого", n=ctx // 1000))
+                self.restart_auditor()  # тик уйдёт новому аудитору: события и очередь на месте
+                return
         since = self.last_tick_at or (now - 3600)
         extra = self.tick_extra(board, since, now, queued)
         msg = A.compose_tick(board, reason, self.pending_events, since, now, extra)

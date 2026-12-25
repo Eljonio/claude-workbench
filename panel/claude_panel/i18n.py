@@ -140,6 +140,7 @@ EN = {
     "запускается…": "starting…",
     "не запустился — ждёт ответа в своём окне": "did not start: it waits for an answer in its window",
     "аудитор:": "auditor:",
+    "аудитор: контекст {n} тыс. токенов — начинаю с чистого": "auditor: context is {n}k tokens, starting afresh",
     "Аудитор сессий Claude не запустился": "The session auditor did not start",
     "Открой пульт и ответь в окне аудитора внизу.": "Open the panel and answer in the auditor's window at the bottom.",
     "{n} работает": "{n} working",

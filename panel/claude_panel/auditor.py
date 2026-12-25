@@ -95,6 +95,26 @@ def is_trust_dialog(text):
             or ("no,exit" in flat and "entertoconfirm" in flat))
 
 
+def context_tokens(path, tail_kb=512):
+    """Размер контекста сессии в токенах — по usage последнего ответа в конце переписки. 0 — узнать не вышло."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - tail_kb * 1024))
+            lines = f.read().split(b"\n")
+    except (OSError, TypeError):
+        return 0
+    for ln in reversed(lines):
+        if b'"usage"' not in ln:
+            continue
+        try:
+            u = json.loads(ln)["message"]["usage"]
+            return sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return 0
+
+
 def argv(cfg):
     a = cfg["auditor"]
     cmd = [os.path.expanduser(a["claude_bin"]),
