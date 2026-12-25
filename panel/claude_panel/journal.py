@@ -40,7 +40,7 @@ _EXTRA_SECRETS = [
     (re.compile(r"(?i)((?:код|code|otp|pin|пин)[\s:=—-]{1,3})\d{4,8}\b"), r"\1***"),              # коды подтверждения
     (re.compile(r"\b(?:\d[ -]?){12,15}(\d{4})\b"), r"****\1"),                                     # номер карты → последние 4
 ]
-_PASS_RE = re.compile(r"(?i)(парол[ьяеи]\w*|password|passwd|pass|pwd|пасс\w*|secret|секрет\w*)(\s*[:=]\s*|\s+)"
+_PASS_RE = re.compile(r"(?i)(парол[ьяюеи]\w*|password|passwd|pass|pwd|пасс\w*|secret|секрет\w*)(\s*[:=]\s*|\s+)"
                       r"([^\s,;«»\"'()]{4,})")
 _LONG_TOKEN_RE = re.compile(r"\b(?=[A-Za-z0-9_]*\d)(?=[A-Za-z0-9_]*[A-Za-z])[A-Za-z0-9_]{32,}\b")
 _SAFE_WORDS = {"от", "для", "в", "на", "из", "не", "нет", "есть", "сейф", "сейфе", "сейфа", "файле", "заметке"}

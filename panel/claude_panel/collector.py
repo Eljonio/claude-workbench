@@ -11,6 +11,7 @@ import json
 import os
 import time
 from datetime import datetime
+from functools import lru_cache
 
 from . import config as C
 from . import osdep
@@ -18,9 +19,11 @@ from .i18n import Words, tr
 from .tail import Tail, mask_secrets
 
 
+@lru_cache(maxsize=1024)  # сводка собирается раз в полторы секунды и почти всегда из тех же строк
 def _scrub(text):
     from .journal import scrub  # вычистка секретов посильнее mask_secrets (пароли, коды, ключи)
     return scrub(text)
+
 
 STATUS_WORDS = Words({
     "busy": "работает",
@@ -298,7 +301,7 @@ class Collector:
             actions.sort(key=lambda x: x[0] or 0)
             away = None
             if t.away and t.away[0]:
-                away = {"text": t.away[0], "ts": t.away[1],
+                away = {"text": _scrub(t.away[0]), "ts": t.away[1],
                         "stale": bool(t.last_user_ts and t.away[1] and t.away[1] < t.last_user_ts)}
             sessions.append({
                 "pid": rec["pid"],
@@ -316,14 +319,15 @@ class Collector:
                 "title": title or "",
                 "title_src": src,
                 "name": name,
-                "last_prompt": t.last_prompt,
+                # отсюда запрос идёт в окно, аудитору, в другие сессии (hook-prompt) и в лог на диске
+                "last_prompt": cut(_scrub(str(t.last_prompt or "")[:4000]), 700),
                 "last_user_ts": t.last_user_ts,
                 "last_reply_ts": t.last_reply_ts,
                 "last_activity": t.last_ts,
                 "away": away,
                 "repo": active_repo["path"] if active_repo else None,
                 "repos": repo_list,
-                "recent_actions": [{"ts": ts, "what": s} for ts, s in actions[-10:]],
+                "recent_actions": [{"ts": ts, "what": _scrub(s)} for ts, s in actions[-10:]],
                 # последние реплики — для «дельты» аудитору (летопись фактов); секреты вычищены
                 "msgs": [{"ts": ts, "who": who, "text": cut(_scrub(txt), 700)} for ts, who, txt in list(t.msgs)[-8:]],
                 "agents": agents,
