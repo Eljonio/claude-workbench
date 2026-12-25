@@ -21,6 +21,7 @@ from claude_panel import auditor as A  # noqa: E402
 from claude_panel import collector as K  # noqa: E402
 from claude_panel import config as C  # noqa: E402
 from claude_panel import hookprompt as H  # noqa: E402
+from claude_panel.journal import scrub  # noqa: E402
 
 PASSWORD = "Qwerty-12345"
 
@@ -80,6 +81,28 @@ class NoSecrets(unittest.TestCase):
         prompt = self.collector.collect()["sessions"][0]["last_prompt"]
         self.assertEqual(len(prompt), 700)
         self.assertNotIn(PASSWORD, prompt)
+
+
+class Scrub(unittest.TestCase):
+    """Как ни запиши пароль, наружу он не выходит; безобидный текст цел."""
+
+    def test_every_spelling(self):
+        p = "Qwerty-12"
+        for t in (f"- **Пароль:** {p}", f"**Пароль:** `{p}`", f"**Пароль** — `{p}`", f"Password: **{p}**", f"| Пароль | {p} |",
+                  f"| Сервис | Логин | Пароль |\n|---|---|---|\n| сайт | admin | {p} |", f"пароль от кабинета: {p}",
+                  f"пароль Wi-Fi: **`{p}`**", f"пароль от роутера — {p}", f"логин/пароль: admin / {p}", f"логин и пароль admin {p}",
+                  f"логин/пароль {p}", f"DB_PASSWORD={p}", f"export WA_TOKEN='{p}'", f'{{"password": "{p}"}}', f"'password': '{p}',",
+                  f"https://bob:{p}@host.example/x", f"прокси bob:{p}@1.2.3.4:8000", f"echo '{p}' | sudo -S ls",
+                  f"sshpass -p {p} ssh host", f"**Token:** {p}"):
+            with self.subTest(t):
+                self.assertNotIn(p, scrub(t))
+
+    def test_harmless_text_is_intact(self):
+        for t in ("слово «пароль» в тексте", "| Код | Назначение |", "логин и пароль от сайта, потом", "Claude Code 2.1.354",
+                  "пароль от кабинета: https://site.example/kabinet", "пароль лежит в заметке reference_x", "MAX_TOKENS=4096",
+                  "логин через Google", "забыл пароль, помоги"):
+            with self.subTest(t):
+                self.assertEqual(scrub(t), t)
 
 
 if __name__ == "__main__":

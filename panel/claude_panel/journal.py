@@ -40,27 +40,81 @@ _EXTRA_SECRETS = [
     (re.compile(r"(?i)((?:код|code|otp|pin|пин)[\s:=—-]{1,3})\d{4,8}\b"), r"\1***"),              # коды подтверждения
     (re.compile(r"\b(?:\d[ -]?){12,15}(\d{4})\b"), r"****\1"),                                     # номер карты → последние 4
 ]
-_PASS_RE = re.compile(r"(?i)(парол[ьяюеи]\w*|password|passwd|pass|pwd|пасс\w*|secret|секрет\w*)(\s*[:=]\s*|\s+)"
-                      r"([^\s,;«»\"'()]{4,})")
+# между словом и значением бывает разметка: «**Пароль:** x», «`x`», {"password": "x"}, ячейка таблицы «| Пароль | x |»
+_MD = r"(?:[^\S\n]|[*_|\"'«»`]){0,60}"
+_PASS = r"парол[ьяюеи]\w*|password|passwd|pwd|пасс\w*"
+_LOGIN = r"логин\w*|login|username"
+_VAL = r"([^\s,;«»\"'()|`*<>\[\]][^\s,;«»\"'()|`<>\[\]]{3,})"
+_PASS_RE = re.compile(rf"(?i)({_PASS}|pass|secret|секрет\w*)(?!\w)({_MD}(?:[:=]\s*|—|–|-)?{_MD}){_VAL}")
+_KEY_RE = re.compile(rf"(?i)(token|токен\w*|api[_-]?key)(?!\w)({_MD}[:=]\s*{_MD}){_VAL}")
+# «пароль от кабинета: x», «пароль Wi-Fi — x»: между словом и значением до пяти слов
+_FAR_RE = re.compile(rf"(?i)((?:{_PASS})(?!\w)(?:[\s*_`«»\"'(]+[\w.@/+-]+[»\"')*_`]*){{1,5}}{_MD}(?:[:=]|—|–){_MD}){_VAL}")
+# «логин/пароль: x / y»
+_PAIR_RE = re.compile(rf"(?i)((?:{_LOGIN})\s*(?:/|,|и|and|&|\+)\s*(?:{_PASS})(?!\w){_MD}(?:[:=]\s*|—|–)?{_MD})"
+                      r"([^\s,;|/]+)([\s,/|;]+)([^\s,;|]+)")
+_HEAD_RE = re.compile(rf"(?i)^(?:{_PASS}|{_LOGIN}|pin|пин)(?!\w)")
+_PROXY_RE = re.compile(r"(^|[\s\"'`=])[\w.+-]+:[^\s:/@]+@(?=\d{1,3}(?:\.\d{1,3}){3}\b)", re.M)
 _LONG_TOKEN_RE = re.compile(r"\b(?=[A-Za-z0-9_]*\d)(?=[A-Za-z0-9_]*[A-Za-z])[A-Za-z0-9_]{32,}\b")
 _SAFE_WORDS = {"от", "для", "в", "на", "из", "не", "нет", "есть", "сейф", "сейфе", "сейфа", "файле", "заметке"}
 
 
+def _looks_secret(sep, val):
+    return bool(":" in sep or "=" in sep or re.search(r"\d", val) or re.search(r"[^\w]", val)
+                or (re.search(r"[a-z]", val) and re.search(r"[A-Z]", val)))
+
+
 def _pass_sub(m):
     word, sep, val = m.group(1), m.group(2), m.group(3)
-    if val.lower() in _SAFE_WORDS:
+    if val.lower() in _SAFE_WORDS or val.startswith("***") or re.match(rf"(?i)/?(?:{_PASS}|{_LOGIN})(?!\w)", val):
         return m.group(0)
-    looks_secret = (":" in sep or "=" in sep or re.search(r"\d", val) or re.search(r"[^\w]", val)
-                    or (re.search(r"[a-z]", val) and re.search(r"[A-Z]", val)))
-    return f"{word}{sep}***" if looks_secret else m.group(0)
+    if val.endswith(":") and not re.search(r"[:=]", sep):      # «пароль Wi-Fi:» — подпись, значение дальше
+        return m.group(0)
+    return f"{word}{sep}***" if _looks_secret(sep, val) else m.group(0)
+
+
+def _far_sub(m):
+    head, val = m.group(1), m.group(2)
+    if re.match(r"https?://[^@]*$|[~.]?/", val) or val.startswith("***"):
+        return m.group(0)
+    latin = re.match(r"(?i)[а-яё]", head) and re.match(r"[A-Za-z]{4,}", val)
+    return f"{head}***" if latin or _looks_secret("", val) else m.group(0)
+
+
+def _pair_sub(m):
+    head, a, gap, b = m.groups()
+    if re.fullmatch(r"(?i)[а-яё]+", a) or a.startswith("***") or not (re.search("[:=—–]", head) or _looks_secret("", b)):
+        return m.group(0)
+    return f"{head}***{gap}{b if re.fullmatch(r'(?i)[а-яё]+', b) else '***'}"
+
+
+def _tables(text):
+    """Таблица: пароль стоит ниже заголовка, рядом с ним слова «пароль» нет — закрываем столбцы «Пароль», «Логин», «PIN»."""
+    cols, out = None, []
+    for line in text.split("\n"):
+        if not re.match(r"\s*\|.*\|", line):
+            cols = None
+        elif cols is None:
+            cols = [i for i, c in enumerate(line.split("|")) if _HEAD_RE.match(re.sub(r"[*_`\s]+", " ", c).strip())]
+        elif cols and not re.fullmatch(r"[\s|:-]+", line):
+            cells = line.split("|")
+            for i in cols:
+                if i < len(cells) and cells[i].strip():
+                    cells[i] = " *** "
+            line = "|".join(cells)
+        out.append(line)
+    return "\n".join(out)
 
 
 def scrub(text):
     """Вычистить токены, пароли, ключи, коды, номера карт. Лучше лишнее закрыть, чем выпустить секрет в память."""
-    s = mask_secrets(str(text or ""))
+    s = _tables(mask_secrets(str(text or "")))
     for rx, rep in _EXTRA_SECRETS:
         s = rx.sub(rep, s)
+    s = _PROXY_RE.sub(r"\1***@", s)
+    s = _PAIR_RE.sub(_pair_sub, s)
+    s = _FAR_RE.sub(_far_sub, s)
     s = _PASS_RE.sub(_pass_sub, s)
+    s = _KEY_RE.sub(_pass_sub, s)
     s = _LONG_TOKEN_RE.sub("***", s)
     return s
 
