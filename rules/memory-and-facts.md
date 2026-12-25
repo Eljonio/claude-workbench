@@ -37,7 +37,8 @@ full confidence. The incident in rule 1 was exactly this.
 - One entity, one fact record, with `src=` (where it is known from) and a history of changes.
 - `vault fact ls --stale` lists facts not re-checked for longer than their TTL. Re-check them, then `vault fact ok`
   or `vault fact set`.
-- `vault verify` re-checks facts that have a `check=` (read-only: grep over ssh, `git log`, HTTP GET, local grep).
+- `vault verify` re-checks facts that have a `check=` (read-only: grep over ssh to the servers listed in
+  `VAULT_SSH_HOSTS`, `git log`, HTTP GET, local grep).
 
 ### 3. Old notes are hypotheses until checked against a live source
 

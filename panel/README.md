@@ -17,11 +17,11 @@ the API.
 |---|---|
 | session discovery from Claude Code's local files, the PID-reuse check, incremental transcript reading | [`claude_panel/collector.py`](claude_panel/collector.py), [`claude_panel/tail.py`](claude_panel/tail.py) |
 | the auditor's sandbox: a `PreToolUse` guard with a whitelist of read-only commands | [`claude_panel/guard.py`](claude_panel/guard.py) |
-| the auditor's instructions (in Russian) | [`auditor/prompt.md`](auditor/prompt.md) |
+| the auditor's instructions, in English and Russian | [`auditor/prompt.en.md`](auditor/prompt.en.md), [`auditor/prompt.md`](auditor/prompt.md) |
 | what each session is told about the other sessions on every prompt | [`claude_panel/hookprompt.py`](claude_panel/hookprompt.py) |
 | secret scrubbing, the session journal and the fact log | [`claude_panel/journal.py`](claude_panel/journal.py) |
 | the window: terminal look, header buttons, auditor switch | [`claude_panel/panel.py`](claude_panel/panel.py) |
-| what is tested | [`tests/`](tests) — 102 tests, `python3 -m unittest discover -s tests`; GTK tests skip without GTK/VTE |
+| what is tested | [`tests/`](tests): 143 tests, `python3 -m unittest discover -s tests`; GTK tests skip without GTK/VTE |
 
 ## The problem
 
@@ -141,12 +141,12 @@ SessionStart / SessionEnd hooks ──► journal_sessions.md, live markers, rev
 - **Hook** (`hookprompt.py`): on every prompt it prints up to 10 lines about the *other* sessions, the auditor's
   remarks about this session (each shown once and only if less than an hour old), and up to 3 fresh facts that
   haven't been moved into memory yet. It takes about 40 ms and stays silent, with exit code 0, on any error.
-- **Session journal** (`journal.py`): one line per session in `journal_sessions.md` — end time, `closed` or `dropped`,
+- **Session journal** (`journal.py`): one line per session in `journal_sessions.md`: end time, `closed`, `window closed` or `interrupted`,
   title, full session id for `claude --resume`, folder, what was left open (an unanswered question, an interrupted
   request, subagents that never reported back), and the last prompt with secrets removed. No LLM, no network.
-  "Dropped" means `SessionEnd` fired with a non-normal reason, or the process died without `SessionEnd` at all; a
-  live-session marker in `~/.local/state/claude-panel/live/` survives reboots, so such sessions are found later and
-  queued for the auditor.
+  "Window closed" means the terminal window was closed, "interrupted" that the process died without `SessionEnd` (a
+  reboot, `kill`). A live-session marker in `~/.local/state/claude-panel/live/` survives reboots, so interrupted sessions
+  are found later. Both kinds are queued for the auditor.
 - **Bot sessions** (`claude -p` or the Agent SDK called from scripts) are recognized by Claude Code's `entrypoint`
   (`cli`, `claude-vscode` and `claude-desktop` count as human) and left out of the journal and the audit. A working
   directory under `/tmp` is a fallback signal.
@@ -154,15 +154,22 @@ SessionStart / SessionEnd hooks ──► journal_sessions.md, live markers, rev
   panel sends it a one-line "tick" every 15 minutes (skipped when nothing changed) and on events (a subagent finished,
   a session closed, a duplicate chat, a repo conflict), batching events for 20 s, and only when the auditor is idle and
   you haven't typed into its terminal for 45 s. A tick points to `delta.txt` with new messages since the last tick
-  (8 KB at most, secrets removed) and to digests of dropped sessions. The auditor rewrites `audit.json` with its open
+  (8 KB at most, secrets removed) and to digests of sessions that were interrupted or whose window was closed. The auditor rewrites `audit.json` with its open
   remarks and new facts; the panel appends the facts to `journal_auto.md` without duplicates. A fact still unchecked
   after 30 minutes goes back to the auditor, which checks whether it reached the notes and raises a remark if not.
+  Every check reads the auditor's whole context again, so once it grows past 100K tokens (`ctx_max_k`) the panel starts a
+  fresh auditor before the next check; its state lives in `audit.json` and the journals, not in the chat. A remark whose
+  text changed only in the time ("waiting 26 min" → "33 min") is the same remark and isn't shown twice.
+- **The auditor didn't start**: if its process runs but no Claude Code session appears within three minutes, it is
+  usually stuck on a question in its terminal. The panel says so and sends one desktop notification.
 - **Auditor sandbox**: user settings are not loaded (`--setting-sources=`). The auditor runs with
   `--tools Read,Grep,Glob,Write,Edit,Bash`, `--strict-mcp-config` and `--permission-mode dontAsk`, plus explicit
   allow and deny rules. A `PreToolUse` guard (`guard.py`) runs before the permission rules: it allows writing only
-  `audit.json`, only a whitelist of read-only shell commands (no command substitution, no redirects except to
-  `/dev/null`, no `find -exec`, read-only `git` subcommands), and blocks secret paths, network tools and MCP.
-- **Secret scrubbing** (`journal.scrub`) runs before any text reaches the journal or the auditor: API tokens, JWTs,
+  `audit.json`, only a whitelist of read-only shell commands (no variables or command substitution, no redirects except to
+  `/dev/null`, no `find -exec`, no options that write a file or start a program, only listing `git` subcommands), and
+  blocks secret paths, network tools and MCP. When it can't tell what the shell would do, it refuses.
+- **Secret scrubbing** (`journal.scrub`) runs before any text reaches the window, the auditor, other sessions, the journal
+  or the log: API tokens, JWTs,
   private keys, `user:pass@` in URLs, `echo … | sudo -S`, passwords, one-time codes and card numbers.
 
 ## Requirements
@@ -180,6 +187,7 @@ For the desktop window with the auditor, additionally:
 - PyGObject, GTK 3, VTE 2.91 and libwnck 3. On Ubuntu:
   `sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 gir1.2-wnck-3.0`
 - Claude Code CLI, by default at `~/.local/bin/claude` (`auditor.claude_bin`).
+- Optional: `notify-send` (package `libnotify-bin`) for the notification that the auditor didn't start.
 
 There are no pip dependencies.
 
@@ -234,7 +242,7 @@ claude-panel hook-start | hook-stop | hook-prompt | guard   # used by Claude Cod
 ```
 
 When the auditor is off, its process is stopped, no ticks are sent, no tokens are spent, and no remarks are shown.
-The session overview, the hook and the session journal keep working; dropped sessions wait in the queue.
+The session overview, the hook and the session journal keep working; interrupted sessions wait in the queue.
 
 ## Configuration
 
@@ -246,7 +254,7 @@ The session overview, the hook and the session journal keep working; dropped ses
              "font_family": "", "font_size": 0, "lang": "auto", "user_label": ""},
  "board":   {"agents_recent_h": 2, "repo_window_min": 20, "unaccepted_min": 10, "conflict_ignore": []},
  "auditor": {"enabled": true, "window_visible": true, "model": null, "effort": null, "tick_min": 15,
-             "event_debounce_s": 20, "cwd": "~", "risky_extra": []},
+             "event_debounce_s": 20, "start_timeout_s": 180, "ctx_max_k": 100, "cwd": "~", "risky_extra": []},
  "hook":    {"max_lines": 10, "max_chars": 1000, "facts_max": 3, "audit_max_age_min": 60},
  "journal": {"enabled": true, "max_kb": 40, "prompt_chars": 200, "review_kb": 150, "review_per_tick": 3,
              "unsynced_min": 30, "reap_s": 60}}
@@ -259,7 +267,7 @@ The session overview, the hook and the session journal keep working; dropped ses
 | `VAULT_DIR` | `~/claude-vault` | notes folder for `project/journal_sessions.md`, `project/journal_auto.md` and the archive |
 | `CLAUDE_PANEL_LANG` | system language | `ru` or `en`; overrides `panel.lang` |
 | `CLAUDE_PANEL_USER` | `User` / `Пользователь` | label for the human's messages in digests sent to the auditor; `panel.user_label` does the same |
-| `XDG_RUNTIME_DIR`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME` | standard | runtime files, live markers and queue, config |
+| `XDG_RUNTIME_DIR`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME` | standard | runtime files; live markers, queue and `panel.log` (readable only by you, 1 MB, one old copy); config |
 
 Where the files live on other systems: on macOS the config and state stay in `~/.config` and `~/.local/state`, the
 runtime files go to `$TMPDIR/claude-panel`; on Windows the config is in `%APPDATA%\claude-panel`, everything else in

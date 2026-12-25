@@ -153,9 +153,14 @@ Full text with reasons: `~/claude-workbench/rules/<file>`.
   Go/Rust/C only with a measured reason.
 
 ## 3. What the hooks do
-- **SessionStart**: start the memory server (one per machine, however many sessions) and snapshot memory to git.
+- **SessionStart**: start the memory server (one per machine, however many sessions) and snapshot memory to git. If a
+  hook has been failing, a line about it appears here: tell the user and fix it.
 - **SessionEnd**: snapshot again; stop the server when the last session closes.
-- **UserPromptSubmit**: `vault-recall` adds up to 1 KB of matching facts and notes to the prompt. A hint, not the truth.
+- **UserPromptSubmit**: `vault-recall` adds up to 1 KB of matching facts and notes to the prompt, and names a skill when a
+  word from `facts/skill_words.md` was used: open it before starting if it fits. A hint, not the truth.
+- **UserPromptSubmit, PostToolBatch**: `compact-guard` says when the chat is about to be compacted. Write decisions,
+  promises and the place where you stopped to memory before you answer.
+- **Stop**: `action-log` writes the day journal, `~/claude-vault/logs/YYYY-MM/YYYY-MM-DD.md`. Don't edit it by hand.
 - **Session panel** (if installed with `--panel`): `SessionStart` raises the panel, `SessionEnd` writes the session's line
   to `project/journal_sessions.md`, and `UserPromptSubmit` adds a block starting with `[Пульт Claude: …]`: the user's
   other open sessions (for coordination, don't retell it), the auditor's remarks about this session, and facts from

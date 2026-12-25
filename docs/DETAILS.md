@@ -25,7 +25,7 @@ will look, does more than it was asked, or takes an irreversible step without a 
 | one memory server for any number of sessions, and finding the Claude Code process on Windows / Linux / macOS | [`vault-app/bin/vaultctl.js`](../vault-app/bin/vaultctl.js), [`vault-app/lib/platform.js`](../vault-app/lib/platform.js) |
 | the guard that rejects requests sent to the local server by other sites through the browser | `guard()` in [`vault-app/server.js`](../vault-app/server.js) |
 | whether the memory is used at all: read-only measurements over your own chats | [`vault-app/scripts/skill-usage/`](../vault-app/scripts/skill-usage) |
-| what is tested | [`vault-app/test/`](../vault-app/test): 89 tests, `npm test`; [`panel/tests/`](../panel/tests): 102 tests, `python3 -m unittest discover -s tests`; throwaway folders, no network |
+| what is tested | [`vault-app/test/`](../vault-app/test): 89 tests, `npm test`; [`panel/tests/`](../panel/tests): 143 tests, `python3 -m unittest discover -s tests`; throwaway folders, no network |
 
 ## The problem
 
@@ -248,7 +248,7 @@ Everything else, including `guard()` (Host allow-list against DNS rebinding, `Or
 ## What was verified
 
 - `npm test` in `vault-app/`: 89 tests, 89 pass (Linux, Node 24).
-- `python3 -m unittest discover -s tests` in `panel/`: 102 tests, 102 pass (Linux, Python 3.12, with GTK and VTE).
+- `python3 -m unittest discover -s tests` in `panel/`: 143 tests, 143 pass (Linux, Python 3.12, with GTK and VTE).
 - `install.sh` in a throwaway `HOME` on Linux: fresh install, re-run, install over an existing `CLAUDE.md` and
   `settings.json` with foreign hooks, `--force`. Then [`installed-hooks.js`](../vault-app/test/installed-hooks.js), which
   runs every hook command exactly as written into `settings.json` with a made-up prompt and chat: the server started,
@@ -291,6 +291,6 @@ Everything else, including `guard()` (Host allow-list against DNS rebinding, `Or
 MIT, see [LICENSE](../LICENSE).
 
 **Provenance.** Exported on 2026-12-18 from private working copies; it replaces the earlier `claude-code-kit` and
-`claude-panel` exports of 2026-11-20. The memory part was updated on 2026-12-25. The owner's own notes, facts, personal settings, names of people, clients and
+`claude-panel` exports of 2026-11-20. The memory part and the panel were updated on 2026-12-25. The owner's own notes, facts, personal settings, names of people, clients and
 projects, server details, and the rules and skills that only made sense for one client or one machine were removed,
 so the public history starts with the export.

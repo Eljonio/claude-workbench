@@ -12,6 +12,7 @@ I run several Claude Code sessions at once. The same things kept going wrong:
 
 - the agent forgot what we had decided the day before;
 - it repeated an old status as if it were still true;
+- a long chat was compacted, and a decision made in it was gone;
 - it said "done" without checking the result where the user sees it;
 - two sessions edited the same files and did not know about each other.
 
@@ -34,7 +35,7 @@ I run several Claude Code sessions at once. The same things kept going wrong:
 
 | part | what it does |
 |---|---|
-| [`vault-app/`](vault-app) | Memory. Notes in Markdown, and facts that have a state, a source and a history. A hook adds the matching ones to every prompt. Runs locally, without network calls and without an LLM. Node.js. |
+| [`vault-app/`](vault-app) | Memory. Notes in Markdown, and facts that have a state, a source and a history. A hook adds the matching ones to every prompt and names the skill to open first. Other hooks warn before a long chat is compacted and keep a journal of the day. Runs locally, without network calls and without an LLM. Node.js. |
 | [`panel/`](panel) | All open sessions and their subagents on one screen. Warns when two sessions edit the same repository. On Linux with X11 it also runs an auditor: a second Claude Code session that reviews the others, with a hook that limits what it can run. Python. |
 | [`rules/`](rules) | 70 working rules. Each one has the real mistake that caused it and the steps that prevent it. |
 | [`claude/skills/`](claude/skills) | 8 guides the agent opens when a task needs them: server security, CRM screens, field networks and others. |
@@ -49,7 +50,7 @@ git clone https://github.com/Eljonio/claude-workbench && cd claude-workbench
 HOME=$(mktemp -d) VAULT_PORT=4177 bash
 ./install.sh
 export PATH="$HOME/.local/bin:$PATH"
-vault fact set api_deploy status='1.4.2 is live since Tuesday' state=done src='curl /api/version'
+vault fact set api_deploy title='API in production' status='1.4.2 is live since Tuesday' state=done src='curl /api/version'
 vault-recall "did we deploy the api?"
 vaultctl kill      # stops the memory server
 exit
@@ -62,17 +63,22 @@ To install it for real, run `./install.sh` in your normal shell (`./install.sh -
 `powershell -ExecutionPolicy Bypass -File install.ps1`. An existing `CLAUDE.md`, memory folder or skill is not
 overwritten, and `settings.json` gets a backup copy.
 
+The day journal keeps your requests and Claude's answers, shortened and with passwords masked, in the memory folder on
+your machine. If you don't want it, remove the `Stop` hook from `settings.json`.
+
 ## How it is tested
 
-- 151 automated tests: 49 for the memory (`npm test` in `vault-app/`) and 102 for the panel
+- 232 automated tests: 89 for the memory (`npm test` in `vault-app/`) and 143 for the panel
   (`python3 -m unittest discover -s tests` in `panel/`).
-- GitHub Actions runs them, and the installer, on Linux, Windows and macOS on every push.
+- GitHub Actions runs them, the installer and the installed hooks on Linux, Windows and macOS on every push.
 - I use it on Linux every day. A live Claude Code session on Windows or macOS has not been tested.
 
 ## Limits
 
-- The messages and the web page of the memory tool are in Russian. The panel speaks English and Russian.
-- The panel reads session files that Claude Code does not document, so an update can break it.
+- The messages, the web page and the journal headings of the memory tool are in Russian. The panel speaks English and
+  Russian.
+- The panel, the journal and the compaction warning read session files that Claude Code does not document, so an update
+  can break them.
 - The panel window and the auditor work only on Linux with X11. The terminal version works everywhere.
 - One user, one machine, no login. The memory server listens on 127.0.0.1 only.
 

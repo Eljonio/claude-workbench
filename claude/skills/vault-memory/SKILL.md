@@ -19,14 +19,17 @@ window. Vault gives:
 ## How it is set up
 - Code: `~/claude-workbench/vault-app` (Node 20+, no runtime dependencies). `server.js` serves the web UI and the API,
   `bin/vault` is the CLI, `bin/vaultctl.js` starts and stops the server, `bin/vault-commit.js` takes git snapshots,
-  `bin/vault-recall` produces the prompt-time hint.
+  `bin/vault-recall` produces the prompt-time hint, `bin/compact-guard` warns before a chat is compacted, `bin/action-log`
+  writes the day journal to `~/claude-vault/logs/YYYY-MM/`.
 - It reads and writes the files directly: `~/claude-vault` and `~/.claude/skills/*/SKILL.md`. The index rebuilds itself
   when files change.
-- Claude Code hooks: `SessionStart → vaultctl.js hook-start`, `SessionEnd → vaultctl.js hook-stop`. **There is one
+- Claude Code hooks: `SessionStart → vaultctl.js hook-start`, `SessionEnd → vaultctl.js hook-stop`, `UserPromptSubmit →
+  vault-recall --hook` and `compact-guard`, `PostToolBatch → compact-guard`, `Stop → action-log --hook`. **There is one
   server per machine**, however many sessions are open. It stops when the last session closes, including a terminal
   that was killed: every 20 s the server checks the Claude Code PIDs stored in the session markers.
 - Port `4040` (`VAULT_PORT`), bound to 127.0.0.1 only. A test instance next to the real one:
-  `VAULT_PORT=4041 VAULT_RUN_DIR=<temp dir> VAULT_DIR=<test vault> node vaultctl.js start`.
+  `VAULT_PORT=4041 VAULT_DIR=<test vault> node vaultctl.js start`; it gets its own run folder, so stopping it doesn't touch
+  the real one.
 - Obsidian can be open on `~/claude-vault` at the same time; it doesn't depend on the server.
 - CLI and web UI messages are in Russian.
 
@@ -38,12 +41,13 @@ vault show <name> '#substring' # one section (from its heading to the next headi
 vault show <name>              # whole note
 vault links <name>             # ← backlinks / → outgoing / ✗ broken
 vault recent [n]               # recently changed
-vault issues                   # > 40 KB, broken links, orphans, missing frontmatter, stale facts
-vault lint                     # bloated state notes, logs nobody links to, missing "Last updated"
+vault issues                   # > 40 KB, broken links, orphans, missing frontmatter, stale facts, MEMORY.md too long to load
+vault lint                     # bloated state notes, logs nobody links to, notes without a single date
 vault ls [filter]              # list with size, age, links
 vault path <name>              # absolute path
 vault open [name]              # open in the default browser
 vault save [message]           # git snapshot of the vault
+action-log [YYYY-MM-DD]        # rebuild the journal of a day
 ```
 `<name>` is the file name without `.md`, the `name:` from frontmatter, or a skill's folder name. A substring works if it
 is unambiguous.
@@ -53,14 +57,14 @@ What is true right now (submitted, deployed, paid, decided, waiting) lives in `~
 One entity, one record: status, date, source, who confirmed it, a link to a note, and the history of changes.
 `facts/FACTS.md` is a readable copy, regenerated automatically.
 ```
-vault-recall "phrase"                 # 3–5 facts and notes on the topic, ≤ 1 KB
+vault-recall "phrase"                 # up to 4 facts and notes on the topic, their neighbours, a skill
 vault fact get <id> | ls [word] [--stale] [--state=wait]
 vault fact set <id> status=… src=… note=<note> [value= since= by= why= ttl= check= title= tags= state=]
 vault fact ok <id> src=…             # re-checked, still true
 vault fact log <id>                  # history
 vault fact ref <id>                  # the {{fact:id}} snippet to put in a note
 vault fact rm <id> why=…             # archive (history is kept)
-vault verify [--dry]                 # re-check facts at their source (ssh / git / http / file — read-only)
+vault verify [--dry]                 # re-check facts at their source (ssh / git / http / file, read-only; ssh only to VAULT_SSH_HOSTS)
 ```
 Example (`note=` must name a note or skill that exists, otherwise the command refuses):
 ```
@@ -80,7 +84,8 @@ vault fact set api_v2_deploy title='API v2 on production' status='deployed, 1.4.
   `{"kind":"http","url":"https://…","pattern":"…","expect":"…"}` or
   `{"kind":"file_grep","path":"…","pattern":"…","expect":"…"}`. `expect` is a substring, or `/regex/`.
 - If recall misses a word the user uses, add a line to `facts/synonyms.md` (`- canonical, variant, variant → target`)
-  and check with `vault-recall --why "phrase"`.
+  and check with `vault-recall --why "phrase"`. A `?` after a word means it has other meanings and proves nothing alone.
+- If the hook doesn't name a skill that fits, add the user's word to `facts/skill_words.md` (`- word, phrase → skill`).
 
 ## Start of a session
 1. `vault recent 10`: what was touched last. `vault fact ls --stale`: which statuses are due for a re-check.
