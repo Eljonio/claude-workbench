@@ -17,9 +17,9 @@ _ps_cache = {}
 
 # ---------------------------------------------------------------- папки
 def app_dirs(env=None, home=None, platform=None, uid=None):
-    """Где пульт держит своё: run — живые файлы (board.json, pid, лог), state — то, что переживает перезагрузку,
-    config — config.json и state.json. Linux — как раньше (XDG); macOS — те же ~/.config и ~/.local/state,
-    живые файлы во временной папке пользователя; Windows — %LOCALAPPDATA% и %APPDATA%."""
+    """Где пульт держит своё: run — живые файлы (board.json, pid), state — то, что переживает перезагрузку (маркеры
+    сессий, очередь разбора, лог), config — config.json и state.json. Linux — как раньше (XDG); macOS — те же
+    ~/.config и ~/.local/state, живые файлы во временной папке пользователя; Windows — %LOCALAPPDATA% и %APPDATA%."""
     env = os.environ if env is None else env
     home = home or os.path.expanduser("~")
     platform = platform or sys.platform

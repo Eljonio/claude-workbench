@@ -101,8 +101,9 @@ def _log(msg):
     from claude_panel import config as C
     from datetime import datetime
     try:
-        C.ensure_run_dir()
-        with open(C.PANEL_LOG, "a", encoding="utf-8") as f:
+        if not panel_pid():
+            C.rotate_log()  # окна может не быть вовсе (macOS, Wayland), а строки хуков копятся и там
+        with C.open_log() as f:
             f.write(f"{datetime.now():%F %T} {msg}\n")
     except OSError:
         pass
@@ -123,7 +124,8 @@ def start_panel(by_hook=False):
         env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
         if by_hook:
             env["CLAUDE_PANEL_BY_HOOK"] = "1"
-        with open(C.PANEL_LOG, "a", encoding="utf-8") as log:
+        C.rotate_log()
+        with C.open_log() as log:
             subprocess.Popen([sys.executable, "-m", "claude_panel.panel"], cwd=APP_DIR, env=env,
                              stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                              start_new_session=True, close_fds=True)

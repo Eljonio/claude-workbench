@@ -18,7 +18,6 @@ BOARD_JSON = os.path.join(RUN_DIR, "board.json")
 BOARD_TXT = os.path.join(RUN_DIR, "board.txt")
 AUDIT_JSON = os.path.join(RUN_DIR, "audit.json")
 PANEL_PID = os.path.join(RUN_DIR, "panel.pid")
-PANEL_LOG = os.path.join(RUN_DIR, "panel.log")
 START_LOCK = os.path.join(RUN_DIR, "start.lock")
 AUDITOR_PROMPT = os.path.join(RUN_DIR, "auditor-prompt.md")
 AUDITOR_SETTINGS = os.path.join(RUN_DIR, "auditor-settings.json")
@@ -28,6 +27,7 @@ HOOK_SEEN = os.path.join(RUN_DIR, "hook-delivered.json")  # что хук уже
 
 # Состояние, которое должно пережить перезагрузку (/run — tmpfs, чистится): маркеры живых сессий и очередь разбора
 STATE_DIR = _DIRS["state"]
+PANEL_LOG = os.path.join(STATE_DIR, "panel.log")        # на диске: разбирать поломку приходится и после перезагрузки
 LIVE_DIR = os.path.join(STATE_DIR, "live")              # <sid>.json — сессия открыта (SessionStart / пульт видел живой)
 TERMINAL_FILE = os.path.join(STATE_DIR, "terminal.json")  # в каком терминале открывали Claude Code — вид берём оттуда
 QUEUE_DIR = os.path.join(STATE_DIR, "review-queue")     # <sid>.json — оборвалась или закрыли окно, аудитор ещё не разобрал
@@ -179,6 +179,21 @@ def save_state(state):
 
 def ensure_run_dir():
     os.makedirs(RUN_DIR, mode=0o700, exist_ok=True)
+
+
+def open_log():
+    """Лог на дозапись. Открыт только самому пользователю: в строках — темы сессий и начало проверок аудитора."""
+    os.makedirs(os.path.dirname(PANEL_LOG), mode=0o700, exist_ok=True)
+    return open(PANEL_LOG, "a", encoding="utf-8", opener=lambda path, flags: os.open(path, flags, 0o600))
+
+
+def rotate_log(limit=1_000_000):
+    """Лог больше limit байт — старый уходит в panel.log.1. Звать, пока окно пульта не запущено: оно держит файл открытым."""
+    try:
+        if os.path.getsize(PANEL_LOG) > limit:
+            os.replace(PANEL_LOG, PANEL_LOG + ".1")
+    except OSError:
+        pass
 
 
 def slug_for_cwd(cwd):
