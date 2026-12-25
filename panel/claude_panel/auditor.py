@@ -86,6 +86,15 @@ def write_files():
     C.write_atomic(C.AUDITOR_SETTINGS, json.dumps(settings, ensure_ascii=False, indent=1))
 
 
+def is_trust_dialog(text):
+    """На экране терминала аудитора — вопрос о доверии к папке? Пробелы и регистр не сравниваем: TUI ставит слова
+    курсором, а сами слова меняются между версиями Claude Code (2.1.353: «Trust this folder?» и «enter to confirm» вместо
+    «Accessing workspace:» и «Enter to confirm»). Из-за одной заглавной буквы аудитор переставал запускаться."""
+    flat = re.sub(r"\s+", "", text or "").lower()
+    return ("trustthisfolder" in flat or "accessingworkspace" in flat
+            or ("no,exit" in flat and "entertoconfirm" in flat))
+
+
 def argv(cfg):
     a = cfg["auditor"]
     cmd = [os.path.expanduser(a["claude_bin"]),

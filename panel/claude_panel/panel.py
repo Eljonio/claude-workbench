@@ -7,7 +7,6 @@
 import fcntl
 import json
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -1051,11 +1050,7 @@ class Panel:
         if time.time() - self.auditor_started > 120:  # первый старт после обновления Claude Code бывает долгим
             log(tr("аудитор: диалог доверия за 120 с не распознан — отвечать не стал"))
             return False
-        txt = self.term_text(t)
-        # пробелы не сравниваем: TUI ставит слова курсором, а не пробелами, и это может меняться между версиями
-        flat = re.sub(r"\s+", "", txt)
-        if ("trustthisfolder" in flat or "Accessingworkspace" in flat
-                or ("No,exit" in flat and "Entertoconfirm" in flat)):
+        if A.is_trust_dialog(self.term_text(t)):
             now = time.time()
             if self.trust_seen_at is None:
                 self.trust_seen_at = now
