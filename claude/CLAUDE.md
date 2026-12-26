@@ -160,7 +160,7 @@ Full text with reasons: `~/claude-workbench/rules/<file>`.
   word from `facts/skill_words.md` was used: open it before starting if it fits. A hint, not the truth.
 - **UserPromptSubmit, PostToolBatch**: `compact-guard` says when the chat is about to be compacted. Write decisions,
   promises and the place where you stopped to memory before you answer.
-- **Stop**: `action-log` writes the day journal, `~/claude-vault/logs/YYYY-MM/YYYY-MM-DD.md`. Don't edit it by hand.
+- **Stop**: `action-log` writes the day journal, `~/claude-vault/logs/YYYY-MM/YYYY-MM-DD.md`. Don't edit it by hand. To keep something out of the journal, list it in `~/.local/state/action-log/hide.json` as `[["regular expression", "replacement"]]`: the journal is rebuilt from the chat after every answer, so manual edits do not last.
 - **Session panel** (if installed with `--panel`): `SessionStart` raises the panel, `SessionEnd` writes the session's line
   to `project/journal_sessions.md`, and `UserPromptSubmit` adds a block starting with `[Пульт Claude: …]`: the user's
   other open sessions (for coordination, don't retell it), the auditor's remarks about this session, and facts from

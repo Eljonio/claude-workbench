@@ -137,7 +137,7 @@ The hooks the installer adds to `~/.claude/settings.json`:
 | `SessionEnd` | `vaultctl.js hook-stop` | snapshots again, unregisters the session, stops the server after the last one; the server also exits by itself when no registered Claude Code process is alive |
 | `UserPromptSubmit` | `vault-recall --hook` | prints up to 1 KB of matching facts and notes and up to two skill names, which Claude Code adds to the prompt as context; says nothing when it isn't sure |
 | `UserPromptSubmit`, `PostToolBatch` | `compact-guard` | reads the size of the chat from its transcript and speaks twice: when the chat is big enough to be compacted while you are away (200K tokens), and about ten minutes before the limit |
-| `Stop` | `action-log --hook` | rebuilds today's journal in `logs/` in the background |
+| `Stop` | `action-log --hook` | rebuilds today's journal in `logs/` in the background; phrases listed in `hide.json` are left out |
 
 A failing hook never blocks the chat. The reason is kept in `~/.local/state/vault-app/*.err` (on Windows
 `%LOCALAPPDATA%\vault-app`), shown at the next session start and removed after the first success.
@@ -145,6 +145,10 @@ A failing hook never blocks the chat. The reason is kept in `~/.local/state/vaul
 The journal holds your requests and Claude's answers, shortened, with passwords and tokens masked, and it stays in your
 memory folder and its local git until you delete it. If you don't want it, remove the `Stop` hook from `settings.json`;
 running the installer again puts it back.
+
+To keep something out of the journal, list it in `~/.local/state/action-log/hide.json` as
+`[["regular expression", "replacement"]]`. The journal is rebuilt from the chat after every answer, so manual edits do
+not last.
 
 ## Making the hints yours
 
